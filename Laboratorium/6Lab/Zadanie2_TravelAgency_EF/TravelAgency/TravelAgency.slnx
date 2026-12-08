@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="README.md" />
+  </Folder>
+  <Project Path="TravelAgency.UI/TravelAgency.UI.csproj" />
+  <Project Path="TravelAgency.BLL/TravelAgency.BLL.csproj" />
+  <Project Path="TravelAgency.DAL/TravelAgency.DAL.csproj" />
+  <Project Path="TravelAgency.Model/TravelAgency.Model.csproj" />
+</Solution>

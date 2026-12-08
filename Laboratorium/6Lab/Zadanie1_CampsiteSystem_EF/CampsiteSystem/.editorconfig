@@ -1,0 +1,12 @@
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+
+# Klamra otwierająca w tej samej linii (styl z instrukcji)
+csharp_new_line_before_open_brace = none
+
+# Wyłączenie sugestii użycia konstruktorów podstawowych (primary constructors)
+csharp_style_prefer_primary_constructors = false:none
+dotnet_diagnostic.IDE0290.severity = none
