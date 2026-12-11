@@ -1,0 +1,51 @@
+@startuml BuildingAnalysisSequence
+!include Style.iuml
+title Sekwencja: wybór budynku (lekkie DTO), potem analiza na żądanie
+
+actor User
+participant "ConsoleView" as View
+participant Controller
+participant CommandRegistry as Reg
+participant "Manager" as Mgr
+participant "AnalysisService" as AS
+participant "DataManager" as DM
+participant "EfBuildingDataBroker" as Broker
+database "HygroDbContext\n(SQLite)" as Db
+
+== Wybór budynku ==
+User -> View : "b 1"
+View -> Controller : ReadInput()
+Controller -> Reg : TryResolve("b 1")
+Reg --> Controller : BuildingCommand, ["1"]
+Controller -> Mgr : FetchBuildingAsync(1)
+Mgr -> DM : FetchBuildingAsync(1)
+DM -> Broker : Buildings().Include(Rooms)
+Broker -> Db : SELECT ...
+Db --> Broker : Building + Rooms
+Broker --> DM : Building
+DM --> Mgr : Building
+Mgr -> Mgr : building.ToDto()  <<extension>>
+Mgr --> Controller : BuildingDto (bez analizy)
+Controller -> View : WriteFrame(Building)
+View --> User : tabela pokoi (ReflectionTableRenderer)
+
+== Analiza na żądanie ==
+User -> View : "analyze ~--charts ~--mold"
+View -> Controller : ReadInput()
+Controller -> Mgr : AnalyzeAsync(Request{BuildingId=1,\nParts = Charts | MoldRisk})
+Mgr -> AS : AnalyzeAsync(request)
+AS -> DM : QueryMeasurements().ForBuilding(1).InPeriod(..)
+DM -> Db : SELECT ... GROUP BY ...
+Db --> AS : agregaty
+loop dla każdego IAnalysisPartBuilder gdzie request.Parts.HasFlag(builder.Part)
+  AS -> AS : builder.Build(ctx, report)
+end
+note right of AS
+  Statistics, Extremes, Losses nie są liczone:
+  report.Statistics == null itd.
+end note
+AS --> Mgr : AnalysisReport (Charts, MoldRisk)
+Mgr --> Controller : AnalysisReport
+Controller -> View : WriteFrame(Analysis)
+View --> User : BarChart + mapa ryzyka pleśni
+@enduml

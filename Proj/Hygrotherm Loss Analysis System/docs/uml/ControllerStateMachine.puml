@@ -1,0 +1,87 @@
+@startuml ControllerStateMachine
+!include Style.iuml
+title Statechart kontrolera – Controller.RunAsync()
+hide empty description
+
+state Default : entry / View.WriteFrame(Default)\n(ekran powitalny + help)
+state Exiting : entry / zamknięcie połączenia z bazą\nexit / koniec aplikacji
+
+[*] -down-> Default : start aplikacji
+
+state MainLoop as "MainLoop  (while state != Exiting)" {
+
+  state ReadInput : entry / View.Clear()\ndo / ReadBuffer = View.ReadInput()
+  state Dispatch <<choice>>
+  state CheckDb <<choice>>
+
+  ReadInput -> ReadInput : ReadBuffer pusty
+  ReadInput -down-> Dispatch : ReadBuffer.Length > 0
+  Dispatch -down-> CheckDb : komenda znaleziona\nw CommandRegistry
+
+  state Execute {
+    state cmd <<choice>>
+    state FetchBuilding : building = Manager.FetchBuildingAsync(id)
+    state FetchRoom : room = Manager.FetchRoomAsync(bId, rId)
+    state Scan : result = Manager.ScanAsync(bId, rId?)\n(dron -> zapis do aktywnej bazy)
+    state Analyze : report = Manager.AnalyzeAsync(request)\n(tylko zamówione AnalysisParts)
+    state Rank : ranking = Manager.RankRoomsAsync(metric, top)
+    state Connect : Manager.ConnectAsync(options)
+    state bNull <<choice>>
+    state hasB <<choice>>
+    state rNull <<choice>>
+
+    [*] -down-> cmd
+    cmd -down-> FetchBuilding : "b <id>"
+    cmd -down-> FetchRoom : "b <id> r <id>" / "r <id>"
+    cmd -down-> Scan : "scan <id> [r <id>]"
+    cmd -down-> Analyze : "analyze [<id>] [~--charts ~--mold ~--loss]"
+    cmd -down-> Rank : "hottest|coldest|driest|wettest"
+    cmd -down-> Connect : "db sqlite|memory|external"
+    FetchBuilding -down-> bNull
+    FetchRoom -down-> hasB
+    hasB -down-> rNull : budynek wybrany
+  }
+
+  state RenderFrame as "RenderFrame  (View.WriteFrame(...))" {
+    state ShowBuilding
+    state ShowRoom
+    state ShowScanResult
+    state ShowAnalysis
+    state ShowRanking
+    state ShowConnected
+    state BuildingNotFound
+    state RoomNotFound
+    state NoBuildingChosen
+    state NoDbSet
+    state IncorrectInput
+  }
+
+  CheckDb -down-> Execute : [else]
+  CheckDb -down-> NoDbSet : [komenda wymaga bazy\n&& !Manager.IsDbSet]
+  Dispatch -down-> IncorrectInput : nieznana komenda
+
+  bNull -down-> ShowBuilding : building != null
+  bNull -down-> BuildingNotFound : building == null
+  hasB -down-> NoBuildingChosen : "r <id>" bez wybranego budynku
+  rNull -down-> ShowRoom : room != null
+  rNull -down-> RoomNotFound : room == null
+  Scan -down-> ShowScanResult
+  Analyze -down-> ShowAnalysis
+  Rank -down-> ShowRanking
+  Connect -down-> ShowConnected
+
+  RenderFrame -up-> ReadInput : po wyświetleniu ramki\nZAWSZE następna komenda
+}
+
+Default -down-> ReadInput
+Dispatch -right-> Exiting : "exit"\n(jedyne wyjście z pętli)
+Exiting -right-> [*]
+
+note right of MainLoop
+  Kontroler działa w nieskończonej pętli.
+  Każda komenda kończy się wyświetleniem
+  jednej ramki z RenderFrame, po czym
+  wraca do ReadInput.
+  Pętla kończy się tylko komendą "exit".
+end note
+@enduml

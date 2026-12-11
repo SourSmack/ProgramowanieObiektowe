@@ -1,0 +1,59 @@
+@startuml DatabaseSchema
+!include Style.iuml
+title Schemat bazy danych (wynik migracji InitialCreate)
+hide circle
+skinparam linetype ortho
+
+entity Buildings {
+  * Id : INTEGER <<PK>>
+  --
+  * Name : TEXT
+  Address : TEXT
+  Location_Latitude : REAL
+  Location_Longitude : REAL
+  Floors : INTEGER
+  YearBuilt : INTEGER
+  HeatedAreaM2 : REAL
+}
+entity Rooms {
+  * Id : INTEGER <<PK>>
+  --
+  * BuildingId : INTEGER <<FK>>
+  * Name : TEXT
+  Floor : INTEGER
+  Bounds_MinX / MinY / MinZ : REAL
+  Bounds_MaxX / MaxY / MaxZ : REAL
+  TargetTemperatureC : REAL
+}
+entity Drones {
+  * Id : INTEGER <<PK>>
+  --
+  * SerialNumber : TEXT <<unique>>
+  Model : TEXT
+}
+entity ScanSessions {
+  * Id : INTEGER <<PK>>
+  --
+  * DroneId : INTEGER <<FK>>
+  * RoomId : INTEGER <<FK>>
+  StartedAt : TEXT
+  FinishedAt : TEXT
+  GridStepM : REAL
+}
+entity Measurements {
+  * Id : INTEGER <<PK>>
+  --
+  * ScanSessionId : INTEGER <<FK>>
+  * Timestamp : TEXT
+  TemperatureC : REAL
+  RelativeHumidity : REAL
+  Position_X / Y / Z : REAL
+  --
+  IX (ScanSessionId, Timestamp)
+}
+
+Buildings ||--|{ Rooms
+Rooms ||--o{ ScanSessions
+Drones ||--o{ ScanSessions
+ScanSessions ||--|{ Measurements
+@enduml

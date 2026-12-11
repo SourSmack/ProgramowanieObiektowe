@@ -1,0 +1,167 @@
+@startuml UserInterface
+!include Style.iuml
+allowmixing
+title Interfejs użytkownika – Hygrotherm.UI.ConsoleApp (Spectre.Console)
+
+package Controllers {
+  enum ControllerState {
+    Default
+    ReadInput
+    Dispatch
+    ShowBuilding
+    ShowRoom
+    Scan
+    ShowScanResult
+    ShowAnalysis
+    ShowRanking
+    Exiting
+  }
+  class ControllerContext {
+    + ReadBuffer : string
+    + SelectedBuildingId : int?
+    + SelectedRoomId : int?
+    + LastBuilding : BuildingDto?
+  }
+  class Controller {
+    - view : IView
+    - frames : IFrameGenerator
+    - commands : CommandRegistry
+    - manager : IManager
+    - state : ControllerState
+    - ctx : ControllerContext
+    + RunAsync(ct : CancellationToken) : Task
+    - StepAsync() : Task<ControllerState>
+  }
+}
+
+package Views {
+  interface IView {
+    + WriteFrame(frame : IRenderable) : void
+    + ReadInput(prompt : string) : string
+    + Clear() : void
+    + Select<T>(title : string, items : IEnumerable<T>) : T
+  }
+  class ConsoleView {
+    - console : IAnsiConsole
+  }
+  class GuiView <<stub>>
+  class FakeView <<tests>> {
+    + Inputs : Queue<string>
+    + Frames : List<IRenderable>
+  }
+}
+
+package Frames {
+  enum FrameKind {
+    Default
+    Help
+    BuildingList
+    Building
+    Room
+    ScanResult
+    Analysis
+    Ranking
+    BuildingNotFound
+    RoomNotFound
+    NoDbSet
+    NoBuildingChosen
+    IncorrectInput
+  }
+  interface IFrameGenerator {
+    + Generate(kind : FrameKind, model : object? = null) : IRenderable
+  }
+  class SpectreFrameGenerator {
+    - Building(dto : BuildingDto) : IRenderable
+    - Room(dto : RoomDto) : IRenderable
+    - Analysis(r : AnalysisReport) : IRenderable
+  }
+  note bottom of SpectreFrameGenerator
+    Odpowiednik JSONFrameGenerator ze szkicu,
+    tylko generuje IRenderable (Panel, Table,
+    BarChart, BreakdownChart, Canvas z mapą
+    cieplną XY pokoju)
+  end note
+}
+
+package Commands {
+  interface ICommand {
+    + Usage : string
+    + ExecuteAsync(args : string[], ctx : ControllerContext) : Task<CommandResult>
+  }
+  class CommandAttribute <<Attribute>> {
+    + Name : string
+    + Alias : string?
+    + RequiresDb : bool
+  }
+  class CommandResult <<record>> {
+    + NextState : ControllerState
+    + Frame : FrameKind
+    + Model : object?
+  }
+  class CommandRegistry {
+    - map : Dictionary<string, ICommand>
+    + DiscoverFrom(asm : Assembly, sp : IServiceProvider) : void
+    + TryResolve(input : string, out cmd, out args) : bool
+  }
+  note bottom of CommandRegistry
+    Refleksja: asm.GetTypes()
+     .Where(t => typeof(ICommand).IsAssignableFrom(t) && !t.IsAbstract)
+     .Select(t => (t, t.GetCustomAttribute<CommandAttribute>()))
+    Instancje przez ActivatorUtilities.CreateInstance (DI)
+  end note
+  class "ConnectCommand  [db]\nListBuildingsCommand  [ls]\nBuildingCommand  [b <id>]\nRoomCommand  [b <id> r <id>]\nScanCommand  [scan <id> (r <id>)]\nAnalyzeCommand  [analyze <id> ~--charts ~--mold ~--loss]\nRankCommand  [hottest|coldest|driest|wettest]\nHelpCommand  [help]\nExitCommand  [exit]" as AllCommands
+}
+
+package Reflection {
+  class DisplayColumnAttribute <<Attribute>> <<Hygrotherm.DTO>> {
+    + Header : string
+    + Format : string?
+    + Order : int
+  }
+  class "ReflectionTableRenderer<T>" as RTR <<static>> {
+    - {static} columns : PropertyInfo[] <<cache>>
+    + Render(items : IEnumerable<T>) : Table
+  }
+  note bottom of RTR
+    typeof(T).GetProperties()
+     .Select(p => (p, p.GetCustomAttribute<DisplayColumnAttribute>()))
+     .Where(x => x.Item2 != null).OrderBy(x => x.Item2.Order)
+  end note
+}
+
+package Extensions {
+  class SpectreExtensions <<static>> {
+    + ToTable<T>(this IEnumerable<T>) : Table
+    + ToBarChart(this ChartSeries) : BarChart
+    + ToHeatmap(this IEnumerable<HygroSample>, b : BoundingBox3D) : Canvas
+    + Colorize(this double temperatureC) : Color
+  }
+}
+
+class "System.Console / IAnsiConsole" as SysConsole
+actor User
+
+Controller *-- ControllerContext
+Controller --> ControllerState
+Controller o-- IView
+Controller o-- IFrameGenerator
+Controller o-- CommandRegistry
+interface IManager <<Hygrotherm.Logic>>
+Controller --> IManager : <<association>>
+ConsoleView ..|> IView
+GuiView ..|> IView
+FakeView ..|> IView
+ConsoleView .. GuiView : {xor}
+ConsoleView ..> SysConsole
+User ..> IView : use
+SpectreFrameGenerator ..|> IFrameGenerator
+SpectreFrameGenerator ..> FrameKind
+SpectreFrameGenerator ..> RTR
+SpectreFrameGenerator ..> SpectreExtensions
+SpectreExtensions ..> RTR
+RTR ..> DisplayColumnAttribute
+CommandRegistry o-- "*" ICommand
+CommandRegistry ..> CommandAttribute
+AllCommands ..|> ICommand
+ICommand ..> CommandResult
+@enduml

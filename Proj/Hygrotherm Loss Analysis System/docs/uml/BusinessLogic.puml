@@ -1,0 +1,212 @@
+@startuml BusinessLogic
+!include Style.iuml
+title Logika biznesowa i dane na żądanie – Hygrotherm.Logic + Hygrotherm.DTO
+left to right direction
+
+interface IDataManager <<Hygrotherm.DAL>>
+
+package "Hygrotherm.Logic.Interfaces / Services" {
+  interface IManager {
+    + IsDbSet : bool
+    + ConnectAsync(opt) : Task<bool>
+    + ListBuildingsAsync() : Task<IReadOnlyList<BuildingSummaryDto>>
+    + FetchBuildingAsync(id : int) : Task<BuildingDto?>
+    + FetchRoomAsync(bId : int, rId : int) : Task<RoomDto?>
+    + ScanAsync(bId : int, rId : int?) : Task<ScanResultDto>
+    + AnalyzeAsync(req : AnalysisRequest) : Task<AnalysisReport>
+    + RankRoomsAsync(metric : HygroMetric, top : int) : Task<IReadOnlyList<RoomRankingDto>>
+  }
+  class Manager {
+    - data : IDataManager
+    - stats : IStatisticsService
+    - analysis : IAnalysisService
+  }
+  interface IStatisticsService {
+    + PerRoom(q : IQueryable<Measurement>) : IReadOnlyList<RoomStatsDto>
+    + PerFloor(q) : IReadOnlyList<FloorStatsDto>
+    + PerHourOfDay(q) : IReadOnlyList<HourlyProfileDto>
+    + DailyTrend(q) : IReadOnlyList<DailyStatsDto>
+    + Rank(q, metric : HygroMetric, top : int) : IReadOnlyList<RoomRankingDto>
+  }
+  class StatisticsService
+  note bottom of StatisticsService
+    LINQ z GroupBy (Proj 3), np.:
+    q.GroupBy(m => new { m.Room.BuildingId, m.Room.Floor })
+     .Select(g => new FloorStatsDto(g.Key.Floor,
+         g.Average(m => m.TemperatureC),
+         g.Max(m => m.RelativeHumidity), g.Count()))
+  end note
+  interface IAnalysisService {
+    + AnalyzeAsync(req : AnalysisRequest) : Task<AnalysisReport>
+  }
+  class AnalysisService {
+    - parts : IEnumerable<IAnalysisPartBuilder>
+  }
+  interface IAnalysisPartBuilder {
+    + Part : AnalysisParts
+    + Build(ctx : AnalysisContext, report : AnalysisReport) : void
+  }
+  class StatisticsPartBuilder
+  class ExtremesPartBuilder
+  class ChartsPartBuilder
+  class MoldRiskPartBuilder
+  class LossesPartBuilder
+  interface IMoldRiskService {
+    + Evaluate(samples : IEnumerable<HygroSample>) : MoldRiskSection
+  }
+  interface ILossEstimationService {
+    + Estimate(b : Building, samples) : LossSection
+  }
+  interface IRecommendationService {
+    + Suggest(report : AnalysisReport) : IReadOnlyList<string>
+  }
+}
+
+package "Hygrotherm.DTO" {
+  class BuildingSummaryDto <<record>> {
+    + Id : int
+    + Name : string
+    + Address : string
+    + RoomCount : int
+  }
+  class BuildingDto <<record>> {
+    + Rooms : IReadOnlyList<RoomDto>
+    + CurrentAvgTemperature : double
+    + CurrentAvgHumidity : double
+  }
+  class RoomDto <<record>> {
+    + Id : int
+    + Name : string
+    + Floor : int
+    + LastTemperatureC : double
+    + LastHumidity : double
+    + VolumeM3 : double
+  }
+  class ScanResultDto <<record>> {
+    + BuildingId : int
+    + ScannedRooms : int
+    + PointCount : int
+    + MinTemperatureC : double
+    + MaxTemperatureC : double
+    + MaxHumidity : double
+  }
+  class AnalysisRequest <<record>> {
+    + BuildingId : int
+    + RoomId : int?
+    + From : DateTime?
+    + To : DateTime?
+    + Parts : AnalysisParts
+  }
+  enum AnalysisParts <<Flags>> {
+    None = 0
+    Statistics = 1
+    Extremes = 2
+    Charts = 4
+    MoldRisk = 8
+    Losses = 16
+    All = 31
+  }
+  class AnalysisReport {
+    + Request : AnalysisRequest
+    + GeneratedAt : DateTime
+    + Statistics : StatisticsSection?
+    + Extremes : ExtremesSection?
+    + Charts : ChartsSection?
+    + MoldRisk : MoldRiskSection?
+    + Losses : LossSection?
+    + Recommendations : IReadOnlyList<string>
+  }
+  note right of AnalysisReport
+    Zwracany TYLKO na żądanie (komenda analyze).
+    Wypełniane są wyłącznie sekcje zamówione
+    w Parts, reszta = null, więc nie liczymy ani
+    nie przesyłamy niepotrzebnych danych.
+  end note
+  class StatisticsSection {
+    + PerRoom : IReadOnlyList<RoomStatsDto>
+    + PerFloor : IReadOnlyList<FloorStatsDto>
+  }
+  class ExtremesSection {
+    + Hottest / Coldest / Driest / Wettest : SpotDto
+  }
+  class ChartsSection {
+    + Series : IReadOnlyList<ChartSeries>
+  }
+  class ChartSeries <<record>> {
+    + Title : string
+    + Unit : string
+    + Points : IReadOnlyList<(string Label, double Value)>
+  }
+  class MoldRiskSection {
+    + RiskyRooms : IReadOnlyList<RoomRiskDto>
+    + HoursAboveDewPoint : int
+  }
+  class LossSection {
+    + EstimatedAnnualLossKWh : double
+    + EstimatedAnnualCostPln : double
+    + PotentialSavingsPln : double
+  }
+}
+
+package "Hygrotherm.Logic.Extensions" {
+  class StatisticsExtensions <<static>> {
+    + Median(this IEnumerable<double>) : double
+    + StdDev(this IEnumerable<double>) : double
+    + Percentile(this IEnumerable<double>, p : double) : double
+  }
+  class HygroSampleExtensions <<static>> {
+    + DewPoint(this HygroSample) : double
+    + IsMoldRisk(this HygroSample) : bool
+    + Value(this HygroSample, m : HygroMetric) : double
+  }
+  class QueryableMeasurementExtensions <<static>> {
+    + InPeriod(this IQueryable<Measurement>, from, to)
+    + ForBuilding(this IQueryable<Measurement>, id : int)
+    + ForRoom(this IQueryable<Measurement>, id : int)
+  }
+  class MappingExtensions <<static>> {
+    + ToDto(this Building) : BuildingDto
+    + ToSummaryDto(this Building) : BuildingSummaryDto
+    + ToDto(this Room) : RoomDto
+    + ToSample(this Measurement) : HygroSample
+  }
+  class Point3DExtensions <<static>> {
+    + DistanceTo(this Point3D, other : Point3D) : double
+  }
+}
+
+Manager ..|> IManager
+Manager --> IStatisticsService
+Manager --> IDataManager : data
+Manager --> IAnalysisService
+StatisticsService ..|> IStatisticsService
+AnalysisService ..|> IAnalysisService
+AnalysisService o-- "*" IAnalysisPartBuilder
+StatisticsPartBuilder ..|> IAnalysisPartBuilder
+ExtremesPartBuilder ..|> IAnalysisPartBuilder
+ChartsPartBuilder ..|> IAnalysisPartBuilder
+MoldRiskPartBuilder ..|> IAnalysisPartBuilder
+LossesPartBuilder ..|> IAnalysisPartBuilder
+StatisticsPartBuilder --> IStatisticsService
+MoldRiskPartBuilder --> IMoldRiskService
+LossesPartBuilder --> ILossEstimationService
+AnalysisService --> IRecommendationService
+
+AnalysisRequest --> AnalysisParts
+AnalysisReport *-- "0..1" StatisticsSection
+AnalysisReport *-- "0..1" ExtremesSection
+AnalysisReport *-- "0..1" ChartsSection
+AnalysisReport *-- "0..1" MoldRiskSection
+AnalysisReport *-- "0..1" LossSection
+ChartsSection *-- ChartSeries
+BuildingDto --|> BuildingSummaryDto
+BuildingDto *-- RoomDto
+
+IManager ..> BuildingDto
+IManager ..> AnalysisReport
+IManager ..> ScanResultDto
+Manager ..> MappingExtensions
+StatisticsService ..> QueryableMeasurementExtensions
+StatisticsService ..> StatisticsExtensions
+MoldRiskPartBuilder ..> HygroSampleExtensions
+@enduml

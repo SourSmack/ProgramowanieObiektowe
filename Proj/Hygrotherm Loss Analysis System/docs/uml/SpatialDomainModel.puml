@@ -1,0 +1,100 @@
+@startuml SpatialDomainModel
+!include Style.iuml
+title Generyczny model przestrzenny (Building_t / Room<T>)
+
+package "Hygrotherm.Model.Spatial" {
+  class Point3D <<record struct>> {
+    + X : double
+    + Y : double
+    + Z : double
+  }
+  class BoundingBox3D <<record struct>> {
+    + Min : Point3D
+    + Max : Point3D
+    + Volume : double
+    + Contains(p : Point3D) : bool
+    + Center : Point3D
+  }
+  class GeoLocation <<record struct>> {
+    + Latitude : double
+    + Longitude : double
+  }
+  interface ISpatial {
+    + Position : Point3D
+  }
+  interface ISpatialSample {
+    + Timestamp : DateTime
+  }
+  interface "IRoom<TSample>" as IRoom {
+    + Id : int
+    + Name : string
+    + Bounds : BoundingBox3D
+    + Samples : IReadOnlyList<TSample>
+    + Highest(selector : Func<TSample,double>) : TSample
+    + Lowest(selector : Func<TSample,double>) : TSample
+    + Median(selector : Func<TSample,double>) : double
+    + Get(point : Point3D, radius : double) : IEnumerable<TSample>
+  }
+  note right of IRoom
+    where TSample : ISpatialSample
+    "Args..." ze szkicu zastępuje selektor
+    Func<TSample,double>, więc ta sama klasa
+    obsłuży temperaturę, wilgotność, CO2...
+  end note
+  interface "IBuilding<TRoom>" as IBuilding {
+    + Id : int
+    + Name : string
+    + Location : GeoLocation
+    + GetRooms() : IReadOnlyList<TRoom>
+    + GetRoom(id : int) : TRoom?
+  }
+  enum HygroMetric {
+    Temperature
+    RelativeHumidity
+    DewPoint
+  }
+}
+
+package "Hygrotherm.Logic.Domain" {
+  class HygroSample <<record>> {
+    + Position : Point3D
+    + Timestamp : DateTime
+    + TemperatureC : double
+    + RelativeHumidity : double
+  }
+  abstract class "SpatialRoomBase<TSample>" as RoomBase {
+    # samples : List<TSample>
+    + Highest(..) : TSample
+    + Lowest(..) : TSample
+    + Median(..) : double
+    + Get(point, radius) : IEnumerable<TSample>
+  }
+  class HygrothermalRoom {
+    + Floor : int
+    + Highest(metric : HygroMetric) : HygroSample
+    + Lowest(metric : HygroMetric) : HygroSample
+    + Medians(params metrics : HygroMetric[]) : IDictionary<HygroMetric,double>
+  }
+  class House {
+    - rooms : List<HygrothermalRoom>
+    + GetRooms() : IReadOnlyList<HygrothermalRoom>
+    + GetRoom(id) : HygrothermalRoom?
+    + ToString() : string
+  }
+}
+
+ISpatialSample -|> ISpatial
+IRoom ..> ISpatialSample : <<bind TSample>>
+IRoom *-- BoundingBox3D
+BoundingBox3D *-- Point3D
+IBuilding o-- IRoom : 1..*
+IBuilding *-- GeoLocation
+
+HygroSample ..|> ISpatialSample
+RoomBase ..|> IRoom
+HygrothermalRoom --|> RoomBase : <<bind>> TSample → HygroSample
+House ..|> IBuilding : <<bind>> TRoom → HygrothermalRoom
+House "1" *-- "1..*" HygrothermalRoom
+HygrothermalRoom "1" o-- "*" HygroSample
+HygrothermalRoom ..> HygroMetric
+@enduml

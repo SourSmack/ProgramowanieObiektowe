@@ -1,0 +1,74 @@
+@startuml ComponentDiagram
+!include Style.iuml
+title Komponenty i warstwy
+
+actor User
+actor "Dron" as DroneActor
+actor "Serwer zewnętrznej bazy" as ExtServer
+
+package "Hygrotherm.UI.ConsoleApp" {
+  [Controller] as Ctrl
+  interface IView
+  [ConsoleView\n(Spectre.Console)] as CView
+  [GuiView\n(stub)] as GView
+  [SpectreFrameGenerator] as Frames
+  [CommandRegistry\n(refleksja)] as Cmds
+}
+
+package "Hygrotherm.Logic" {
+  interface IManager
+  [Manager\n(Business Logic Layer)] as Mgr
+  [StatisticsService\n(LINQ GroupBy)] as Stats
+  [AnalysisService\n(dane na żądanie)] as Analysis
+  [MoldRisk / LossEstimation /\nRecommendation] as Domain
+}
+
+package "Hygrotherm.DAL" {
+  interface IDataManager
+  [DataManager] as DM
+  interface ISensorDataBroker
+  [DroneSensorBroker\n(jedyne źródło live)] as DroneB
+  interface IBuildingDataBroker
+  [EfBuildingDataBroker\n(lokalna)] as EfB
+  [ExternalApiBuildingDataBroker\n(zewnętrzna, docelowo)] as ExtB
+  [HygroDbContext\n(EF Core)] as Ctx
+}
+
+package "Hygrotherm.DTO" as DTO
+package "Hygrotherm.Model" as Model
+
+database "SQLite\n(plikowa)" as Sqlite
+database "EF InMemory\n(testy)" as InMem
+
+User --> IView : używa
+CView ..|> IView
+GView ..|> IView
+CView .. GView : {xor}
+Ctrl o-- IView
+Ctrl o-- Frames
+Ctrl o-- Cmds
+Ctrl --> IManager
+Mgr ..|> IManager
+Mgr --> Stats
+Mgr --> Analysis
+Analysis --> Domain
+Mgr --> IDataManager
+DM ..|> IDataManager
+
+DroneActor --> DroneB : pomiary XYZ
+DroneB ..|> ISensorDataBroker
+DM --> ISensorDataBroker : 1. scan
+DM --> IBuildingDataBroker : 2. store / fetch
+EfB ..|> IBuildingDataBroker
+ExtB ..|> IBuildingDataBroker
+EfB .. ExtB : {xor}
+EfB --> Ctx
+Ctx --> Sqlite
+Ctx ..> InMem : w testach
+ExtB --> ExtServer
+
+Ctrl ..> DTO
+Mgr ..> DTO
+DM ..> Model
+Mgr ..> Model
+@enduml

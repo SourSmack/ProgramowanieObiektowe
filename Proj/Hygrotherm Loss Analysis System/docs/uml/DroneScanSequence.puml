@@ -1,0 +1,46 @@
+@startuml DroneScanSequence
+!include Style.iuml
+title Sekwencja: skan pokoju dronem i zapis do aktywnej bazy
+
+actor User
+participant "ConsoleView" as View
+participant Controller
+participant "Manager" as Mgr
+participant "DataManager" as DM
+participant "DroneSensorBroker\n(źródło live)" as Drone
+participant "IBuildingDataBroker\n(Ef XOR ExternalApi)" as Broker
+database "Aktywna baza" as Db
+
+User -> View : "scan 1 r 2"
+View -> Controller : ReadInput()
+Controller -> Mgr : ScanAsync(1, 2)
+Mgr -> DM : ScanAndStoreAsync(1, 2)
+DM -> Broker : FetchRoomAsync(1, 2)
+Broker -> Db : SELECT room
+Db --> Broker : Room (Bounds)
+Broker --> DM : Room
+
+DM -> Drone : ScanRoomAsync(room, gridStepM = 0.5)
+activate Drone
+loop dla każdego punktu siatki XYZ w room.Bounds
+  Drone -> Drone : odczyt T i RH w punkcie
+end
+Drone --> DM : ScanSession { Measurements[] }
+deactivate Drone
+
+DM -> Broker : StoreScanAsync(session)
+Broker -> Db : INSERT ScanSession + Measurements
+Db --> Broker : OK
+Broker --> DM : OK
+note over DM, Broker
+  Dron nie zna bazy danych.
+  Zapis zawsze przez DataManager
+  do aktualnie wybranej bazy.
+end note
+
+DM --> Mgr : ScanSession
+Mgr -> Mgr : session.ToScanResultDto()  <<extension>>
+Mgr --> Controller : ScanResultDto
+Controller -> View : WriteFrame(ScanResult)
+View --> User : liczba punktów, min/max T, max RH
+@enduml

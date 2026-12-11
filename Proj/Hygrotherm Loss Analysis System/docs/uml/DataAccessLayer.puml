@@ -1,0 +1,135 @@
+@startuml DataAccessLayer
+!include Style.iuml
+title Warstwa danych – Hygrotherm.DAL
+
+interface IDataManager {
+  + IsDbSet : bool
+  + ConnectAsync(options : DataSourceOptions) : Task<bool>
+  .. fetch (z aktywnej bazy) ..
+  + ListBuildingsAsync() : Task<IReadOnlyList<Building>>
+  + FetchBuildingAsync(id : int) : Task<Building?>
+  + FetchRoomAsync(buildingId : int, roomId : int) : Task<Room?>
+  + QueryMeasurements() : IQueryable<Measurement>
+  .. dron -> store ..
+  + ScanAndStoreAsync(buildingId : int, roomId : int?) : Task<IReadOnlyList<ScanSession>>
+}
+
+class DataManager {
+  - database : IBuildingDataBroker
+  - drone : ISensorDataBroker
+}
+note right of DataManager
+  Dron NIGDY nie zapisuje bezpośrednio do bazy.
+  ScanAndStoreAsync:
+   1. sessions = drone.ScanRoomAsync(room, gridStep)
+   2. database.StoreScanAsync(session)
+  Zapis i odczyt idą zawsze do tej samej,
+  aktualnie wybranej bazy.
+end note
+
+class DataSourceOptions <<record>> {
+  + Kind : DataSourceKind
+  + ConnectionString : string
+}
+enum DataSourceKind {
+  LocalSqlite
+  InMemory
+  ExternalApi
+}
+
+interface IDataBroker {
+  + IsConnected : bool
+  + ConnectAsync(options : DataSourceOptions) : Task<bool>
+}
+interface IBuildingDataBroker {
+  .. fetch ..
+  + FetchBuildings() : IQueryable<Building>
+  + FetchBuildingAsync(id : int) : Task<Building?>
+  + FetchRoomAsync(bId : int, rId : int) : Task<Room?>
+  + QueryMeasurements() : IQueryable<Measurement>
+  .. store ..
+  + StoreScanAsync(scan : ScanSession) : Task
+  + StoreBuildingAsync(b : Building) : Task
+}
+interface ISensorDataBroker {
+  + ScanRoomAsync(room : Room, gridStepM : double) : Task<ScanSession>
+  + StreamAsync(room : Room, ct) : IAsyncEnumerable<Measurement>
+}
+
+abstract class DataBrokerBase {
+  + IsConnected : bool { get; protected set; }
+  + ConnectAsync(options) : Task<bool>
+  # {abstract} OnConnectAsync(options) : Task<bool>
+  # EnsureConnected() : void
+}
+
+class EfBuildingDataBroker {
+  - contextFactory : IDbContextFactory<HygroDbContext>
+}
+class ExternalApiBuildingDataBroker {
+  - http : HttpClient
+}
+note bottom of ExternalApiBuildingDataBroker : docelowo zewnętrzna baza;\nna razie NotImplementedException
+
+class DroneSensorBroker {
+  - drone : Drone
+  - random : Random
+  - SimulateReading(room : Room, p : Point3D, t : DateTime) : Measurement
+}
+note bottom of DroneSensorBroker
+  Jedyne źródło danych na żywo.
+  Na razie lot jest symulowany w środku
+  (siatka XYZ w Bounds pokoju + anomalie);
+  później podłączenie prawdziwego drona
+  bez zmian w innych warstwach.
+end note
+
+class HygroDbContext {
+  + Buildings : DbSet<Building>
+  + Rooms : DbSet<Room>
+  + Drones : DbSet<Drone>
+  + ScanSessions : DbSet<ScanSession>
+  + Measurements : DbSet<Measurement>
+  # OnModelCreating(mb : ModelBuilder) : void
+}
+class HygroDbContextFactory <<IDesignTimeDbContextFactory>>
+class "BuildingConfiguration\nRoomConfiguration\nDroneConfiguration\nScanSessionConfiguration\nMeasurementConfiguration" as Configs <<IEntityTypeConfiguration<T>>>
+
+class SampleData <<static>> {
+  + Buildings : Building[]
+  + Rooms : Room[]
+  + Drones : Drone[]
+  + ApplyHasData(mb : ModelBuilder) : void
+  + GenerateScans(seed : int = 42, days : int = 14) : IEnumerable<ScanSession>
+  + Seed(ctx : DbContext, storeOpsPerformed : bool) : void
+}
+note right of SampleData
+  CodeFirst:
+  - Buildings/Rooms/Drones: HasData (w migracji)
+  - ScanSessions + Measurements: UseSeeding (EF 9+)
+  deterministycznie (Random(42)): zimna ściana
+  północna, wilgotna łazienka, piwnica
+end note
+
+DataManager ..|> IDataManager
+DataManager --> "1" IBuildingDataBroker : database\n(store + fetch)
+DataManager --> "1" ISensorDataBroker : drone\n(live)
+IDataManager ..> DataSourceOptions
+DataSourceOptions --> DataSourceKind
+
+IBuildingDataBroker -up-|> IDataBroker
+ISensorDataBroker -up-|> IDataBroker
+DataBrokerBase ..|> IDataBroker
+EfBuildingDataBroker --|> DataBrokerBase
+EfBuildingDataBroker ..|> IBuildingDataBroker
+ExternalApiBuildingDataBroker --|> DataBrokerBase
+ExternalApiBuildingDataBroker ..|> IBuildingDataBroker
+EfBuildingDataBroker .. ExternalApiBuildingDataBroker : {xor}
+DroneSensorBroker --|> DataBrokerBase
+DroneSensorBroker ..|> ISensorDataBroker
+
+EfBuildingDataBroker --> HygroDbContext
+HygroDbContext ..> Configs : ApplyConfigurationsFromAssembly\n(refleksja)
+HygroDbContext ..> SampleData
+HygroDbContextFactory ..> HygroDbContext : dotnet ef migrations
+@enduml

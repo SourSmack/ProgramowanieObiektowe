@@ -1,0 +1,76 @@
+@startuml EntityModel
+!include Style.iuml
+title Encje EF Core (CodeFirst) – Hygrotherm.Model.Structure
+
+abstract class EntityBase {
+  + Id : int
+}
+
+class Building {
+  + Name : string
+  + Address : string
+  + Location : GeoLocation <<owned>>
+  + Floors : int
+  + YearBuilt : int
+  + HeatedAreaM2 : double
+  + Rooms : ICollection<Room>
+}
+
+class Room {
+  + Name : string
+  + Floor : int
+  + Bounds : BoundingBox3D <<owned>>
+  + TargetTemperatureC : double
+  + BuildingId : int
+  + Building : Building
+  + Scans : ICollection<ScanSession>
+}
+
+class Drone {
+  + SerialNumber : string
+  + Model : string
+  + Scans : ICollection<ScanSession>
+}
+
+class ScanSession {
+  + DroneId : int
+  + RoomId : int
+  + StartedAt : DateTime
+  + FinishedAt : DateTime
+  + GridStepM : double
+  + Measurements : ICollection<Measurement>
+}
+
+class Measurement {
+  + ScanSessionId : int
+  + Timestamp : DateTime
+  + TemperatureC : double
+  + RelativeHumidity : double
+  + Position : Point3D <<owned>>
+}
+
+EntityBase <|-- Building
+EntityBase <|-- Room
+EntityBase <|-- Drone
+EntityBase <|-- ScanSession
+EntityBase <|-- Measurement
+
+Building "1" *-- "1..*" Room
+Room "1" -- "*" ScanSession : skanowany w >
+Drone "1" -- "*" ScanSession : wykonał >
+ScanSession "1" *-- "1..*" Measurement
+
+note right of Drone
+  Dron to jedyny "czujnik" w systemie.
+  Nie ma czujników stałych w pokojach.
+end note
+note right of ScanSession
+  Jeden przelot drona nad pokojem
+  = siatka punktów co GridStepM.
+end note
+note right of Measurement
+  Każdy pomiar ma własne XYZ
+  (w lokalnym układzie pokoju).
+  Indeks: (ScanSessionId, Timestamp)
+end note
+@enduml

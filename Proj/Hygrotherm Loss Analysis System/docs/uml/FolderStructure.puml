@@ -1,0 +1,43 @@
+@startsalt FolderStructure
+{
+{T
++ <b>HygrothermLossAnalysis.sln
+++ src
++++ <b>Hygrotherm.Model</b>  | encje i model przestrzenny (bez zależności)
+++++ Structure              | EntityBase, Building, Room, Drone, ScanSession, Measurement
+++++ Spatial                | Point3D, BoundingBox3D, GeoLocation, ISpatial, ISpatialSample, IRoom<T>, IBuilding<T>
+++++ Enums                  | HygroMetric
++++ <b>Hygrotherm.DTO</b>    | obiekty transferowe (to idzie do UI)
+++++ Dto                    | BuildingSummaryDto, BuildingDto, RoomDto, ScanResultDto
+++++ Analysis               | AnalysisRequest, AnalysisParts, AnalysisReport, *Section, ChartSeries
+++++ Attributes             | DisplayColumnAttribute
++++ <b>Hygrotherm.DAL</b>    | dostęp do danych (EF Core CodeFirst)
+++++ Interfaces             | IDataManager, IBuildingDataBroker, ISensorDataBroker
+++++ Brokers                | DataBrokerBase, DroneSensorBroker (live), EfBuildingDataBroker XOR ExternalApiBuildingDataBroker
+++++ Context                | HygroDbContext, HygroDbContextFactory (design-time)
+++++ Configurations         | BuildingConfiguration, RoomConfiguration, DroneConfiguration, ScanSessionConfiguration, ...
+++++ Seed                   | SampleData (HasData + UseSeeding)
+++++ Migrations             | InitialCreate (generowane: dotnet ef)
+++++ DataManager.cs         | implementacja IDataManager
++++ <b>Hygrotherm.Logic</b>  | logika biznesowa
+++++ Interfaces             | IManager, IStatisticsService, IAnalysisService, IMoldRiskService, ILossEstimationService, IRecommendationService
+++++ Services               | Manager, StatisticsService, AnalysisService, MoldRiskService, LossEstimationService, RecommendationService
+++++ Domain                 | HygroSample, HygrothermalRoom, House
+++++ Extensions             | StatisticsExtensions, HygroSampleExtensions, QueryableMeasurementExtensions, MappingExtensions, Point3DExtensions
++++ <b>Hygrotherm.UI.ConsoleApp</b> | interfejs Spectre.Console
+++++ Controllers            | Controller, ControllerState, ControllerContext
+++++ Views                  | IView, ConsoleView, GuiView (stub)
+++++ Frames                 | IFrameGenerator, SpectreFrameGenerator, FrameKind
+++++ Commands               | ICommand, CommandAttribute, CommandRegistry, BuildingCommand, RoomCommand, ScanCommand, AnalyzeCommand, ...
+++++ Reflection             | ReflectionTableRenderer<T>
+++++ Extensions             | SpectreExtensions
+++++ Program.cs             | DI (ServiceCollection), konfiguracja
+++ tests
++++ <b>Hygrotherm.Tests</b>  | xUnit + EF InMemory
+++++ Logic                  | StatisticsServiceTests, AnalysisServiceTests, ExtensionsTests
+++++ DAL                    | DataManagerTests
+++++ UI                     | ControllerTests (FakeView), CommandRegistryTests
+++ docs/uml                 | ten projekt
+}
+}
+@endsalt
