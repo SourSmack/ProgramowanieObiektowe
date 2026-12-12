@@ -9,10 +9,12 @@ actor "Serwer zewnętrznej bazy" as ExtServer
 package "Hygrotherm.UI.ConsoleApp" {
   [Controller] as Ctrl
   interface IView
+  interface IController
   [ConsoleView\n(Spectre.Console)] as CView
   [GuiView\n(stub)] as GView
   [SpectreFrameGenerator] as Frames
   [CommandRegistry\n(refleksja)] as Cmds
+  [Navigation\n(MenuBuilder, MenuNavigator)] as Nav
 }
 
 package "Hygrotherm.Logic" {
@@ -38,16 +40,20 @@ package "Hygrotherm.DTO" as DTO
 package "Hygrotherm.Model" as Model
 
 database "SQLite\n(plikowa)" as Sqlite
-database "EF InMemory\n(testy)" as InMem
+database "SQLite :memory:\n(db memory, testy)" as InMem
 
 User --> IView : używa
 CView ..|> IView
 GView ..|> IView
 CView .. GView : {xor}
-Ctrl o-- IView
+Ctrl o-- IView : WriteFrame
+Ctrl ..|> IController
+CView --> IController : GetMenuAsync /\nSupplyInputAsync
 Ctrl o-- Frames
 Ctrl o-- Cmds
 Ctrl --> IManager
+Ctrl --> Nav : menu dla kontekstu
+CView ..> Nav : strzałki ↑↓→←
 Mgr ..|> IManager
 Mgr --> Stats
 Mgr --> Analysis
@@ -64,7 +70,7 @@ ExtB ..|> IBuildingDataBroker
 EfB .. ExtB : {xor}
 EfB --> Ctx
 Ctx --> Sqlite
-Ctx ..> InMem : w testach
+Ctx --> InMem
 ExtB --> ExtServer
 
 Ctrl ..> DTO

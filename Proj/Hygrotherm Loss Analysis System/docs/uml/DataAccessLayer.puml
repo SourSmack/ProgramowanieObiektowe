@@ -15,9 +15,15 @@ interface IDataManager {
 }
 
 class DataManager {
-  - database : IBuildingDataBroker
+  - brokerFactory : IBuildingDataBrokerFactory
+  - database : IBuildingDataBroker?
   - drone : ISensorDataBroker
+  + ActiveSource : DataSourceKind?
 }
+interface IBuildingDataBrokerFactory {
+  + Create(kind : DataSourceKind) : IBuildingDataBroker
+}
+class BuildingDataBrokerFactory
 note right of DataManager
   Dron NIGDY nie zapisuje bezpośrednio do bazy.
   ScanAndStoreAsync:
@@ -44,6 +50,7 @@ interface IDataBroker {
 interface IBuildingDataBroker {
   .. fetch ..
   + FetchBuildings() : IQueryable<Building>
+  + FetchRooms() : IQueryable<Room>
   + FetchBuildingAsync(id : int) : Task<Building?>
   + FetchRoomAsync(bId : int, rId : int) : Task<Room?>
   + QueryMeasurements() : IQueryable<Measurement>
@@ -64,17 +71,34 @@ abstract class DataBrokerBase {
 }
 
 class EfBuildingDataBroker {
-  - contextFactory : IDbContextFactory<HygroDbContext>
+  - context : HygroDbContext
+  - memoryConnection : SqliteConnection?
 }
+note bottom of EfBuildingDataBroker
+  LocalSqlite: plik hygrotherm.db
+  InMemory: SQLite ":memory:" (otwarte połączenie).
+  Provider EF InMemory nie obsługuje typów
+  złożonych (Point3D), więc go nie używamy.
+  Obie wersje: Database.Migrate().
+end note
 class ExternalApiBuildingDataBroker {
   - http : HttpClient
 }
 note bottom of ExternalApiBuildingDataBroker : docelowo zewnętrzna baza;\nna razie NotImplementedException
 
 class DroneSensorBroker {
-  - drone : Drone
+  + DroneId : int
   - random : Random
-  - SimulateReading(room : Room, p : Point3D, t : DateTime) : Measurement
+}
+class ClimateSimulator <<static>> {
+  + Grid(bounds : BoundingBox3D, stepM : double) : IEnumerable<Point3D>
+  + Measure(p : RoomClimateProfile, point, time, random) : Measurement
+}
+class RoomClimateProfile <<record>> {
+  + BaseTemperatureC, BaseHumidity
+  + DailyAmplitudeK, PeakHour
+  + ColdWallDropK
+  + HumidityPeakBoost, HumidityPeakHours
 }
 note bottom of DroneSensorBroker
   Jedyne źródło danych na żywo.
@@ -99,19 +123,30 @@ class SampleData <<static>> {
   + Buildings : Building[]
   + Rooms : Room[]
   + Drones : Drone[]
+  + ProfileFor(roomId : int) : RoomClimateProfile
   + ApplyHasData(mb : ModelBuilder) : void
-  + GenerateScans(seed : int = 42, days : int = 14) : IEnumerable<ScanSession>
-  + Seed(ctx : DbContext, storeOpsPerformed : bool) : void
+  + CreateBuildings() : List<Building>
+  + GenerateScans(days : int = 14, seed : int = 42) : IEnumerable<ScanSession>
+  + Seed(ctx : DbContext, days : int) : void
 }
 note right of SampleData
   CodeFirst:
-  - Buildings/Rooms/Drones: HasData (w migracji)
-  - ScanSessions + Measurements: UseSeeding (EF 9+)
+  - Drones: HasData (w migracji)
+  - Buildings/Rooms: UseSeeding, bo HasData
+    nie obsługuje typów złożonych (efcore#31254)
+  - ScanSessions + Measurements: UseSeeding
   deterministycznie (Random(42)): zimna ściana
   północna, wilgotna łazienka, piwnica
 end note
 
 DataManager ..|> IDataManager
+DataManager --> IBuildingDataBrokerFactory : tworzy bazę\nwg DataSourceKind
+BuildingDataBrokerFactory ..|> IBuildingDataBrokerFactory
+BuildingDataBrokerFactory ..> EfBuildingDataBroker : LocalSqlite / InMemory
+BuildingDataBrokerFactory ..> ExternalApiBuildingDataBroker : ExternalApi
+DroneSensorBroker ..> ClimateSimulator
+SampleData ..> ClimateSimulator
+ClimateSimulator ..> RoomClimateProfile
 DataManager --> "1" IBuildingDataBroker : database\n(store + fetch)
 DataManager --> "1" ISensorDataBroker : drone\n(live)
 IDataManager ..> DataSourceOptions

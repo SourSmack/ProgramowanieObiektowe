@@ -17,15 +17,16 @@ plantuml -tpng -o images *.puml    # regeneracja obrazków do images/
 | [DatabaseSchema](images/DatabaseSchema.png) | tabele po migracji `InitialCreate` |
 | [DataAccessLayer](images/DataAccessLayer.png) | `IDataManager`, `DroneSensorBroker`, `IBuildingDataBroker` (store + fetch), `HygroDbContext`, `SampleData` |
 | [BusinessLogic](images/BusinessLogic.png) | `Manager`, serwisy, `AnalysisReport` na żądanie (`[Flags] AnalysisParts`), extension methods |
-| [UserInterface](images/UserInterface.png) | `Controller`, `IView` (Spectre), `IFrameGenerator`, komendy odkrywane refleksją, `ReflectionTableRenderer<T>` |
-| [ControllerStateMachine](images/ControllerStateMachine.png) | pętla główna kontrolera: ReadInput → Dispatch → Execute → RenderFrame → ReadInput; wyjście tylko przez `exit` |
-| [BuildingAnalysisSequence](images/BuildingAnalysisSequence.png) | wybór budynku (lekkie DTO), potem analiza na żądanie |
-| [DroneScanSequence](images/DroneScanSequence.png) | `scan`: dron mierzy pokój, DataManager zapisuje wynik do aktywnej bazy |
+| [UserInterface](images/UserInterface.png) | `Controller` z publicznym API `IController` (`SupplyInputAsync`, `GetMenuAsync`), `IView` (Spectre, prowadzi pętlę wejścia), menu strzałkowe (`Navigation`), `IFrameGenerator`, komendy odkrywane refleksją, `ReflectionTableRenderer<T>` |
+| [MenuNavigation](images/MenuNavigation.png) | menu strzałkowe: `Menu`/`MenuItem`, `MenuNavigator` (↑↓→←, Home, `:`), `MenuBuilder` zależny od kontekstu (menu główne / budynek / pokój) |
+| [ControllerStateMachine](images/ControllerStateMachine.png) | pętla główna kontrolera: ReadInput (czeka, aż widok wywoła `SupplyInputAsync`) → Dispatch → Execute → RenderFrame → ReadInput; `home` / `~` wraca do menu, `back` / `<` (← w menu) cofa do poprzedniego ekranu z historii, wyjście tylko przez `exit` |
+| [BuildingAnalysisSequence](images/BuildingAnalysisSequence.png) | wybór budynku z menu strzałkami (lekkie DTO), analiza na żądanie, cofnięcie ← do poprzedniego ekranu |
+| [DroneScanSequence](images/DroneScanSequence.png) | „Skan drona: ten pokój” z menu (`scan r <id>`): dron mierzy pokój, DataManager zapisuje wynik do aktywnej bazy |
 
 ## Decyzje projektowe
 - **Dron to jedyne źródło danych na żywo.** Nie ma czujników stałych. Dron nie zna bazy: `DataManager.ScanAndStoreAsync` pobiera
   `ScanSession` z `DroneSensorBroker` i zapisuje ją do aktualnie wybranej bazy.
-- **Dwie bazy, aktywna zawsze jedna (XOR):** `EfBuildingDataBroker` (lokalna, SQLite / InMemory w testach) albo `ExternalApiBuildingDataBroker`
+- **Dwie bazy, aktywna zawsze jedna (XOR):** `EfBuildingDataBroker` (lokalna: SQLite w pliku albo SQLite `:memory:`) albo `ExternalApiBuildingDataBroker`
   (docelowo). Obie implementują `IBuildingDataBroker` z operacjami store i fetch.
 - `Room<Args...>` (wariadyczne) → `IRoom<TSample>` + selektor `Func<TSample,double>` / `params HygroMetric[]`.
 - Każdy `Measurement` ma własne XYZ i należy do `ScanSession` (jeden przelot drona nad pokojem).
@@ -39,7 +40,7 @@ plantuml -tpng -o images *.puml    # regeneracja obrazków do images/
 | Proj 3: klasy abstrakcyjne i interfejsy | `EntityBase`, `DataBrokerBase`, `SpatialRoomBase<T>`; `I*` w każdej warstwie |
 | Proj 4: metody rozszerzające | `StatisticsExtensions`, `HygroSampleExtensions`, `QueryableMeasurementExtensions`, `MappingExtensions`, `Point3DExtensions`, `SpectreExtensions` |
 | Proj 5: warstwy + testy | Model / DTO / DAL / Logic / UI.ConsoleApp / Tests |
-| Proj 6: EF CodeFirst + migracje | `HygroDbContext`, `IEntityTypeConfiguration`, `HasData`, `UseSeeding`, `InitialCreate` |
-| Proj 7: Services + InMemoryDb | serwisy przez DI, `UseInMemoryDatabase` w testach |
+| Proj 6: EF CodeFirst + migracje | `HygroDbContext`, `IEntityTypeConfiguration`, `HasData` (drony), `UseSeeding` (budynki, pokoje, pomiary), migracja `InitialCreate` |
+| Proj 7: Services + InMemoryDb | serwisy przez DI (`AddHygrothermCore`), baza w pamięci SQLite `:memory:` (komenda `db memory` i testy) |
 | Refleksja | `CommandRegistry`, `ReflectionTableRenderer<T>` + `[DisplayColumn]`, `ApplyConfigurationsFromAssembly` |
 | Spectre.Console | `ConsoleView`, `SpectreFrameGenerator`, `SpectreExtensions` |

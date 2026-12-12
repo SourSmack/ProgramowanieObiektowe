@@ -8,12 +8,8 @@ package Controllers {
     Default
     ReadInput
     Dispatch
-    ShowBuilding
-    ShowRoom
-    Scan
-    ShowScanResult
-    ShowAnalysis
-    ShowRanking
+    Execute
+    RenderFrame
     Exiting
   }
   class ControllerContext {
@@ -21,35 +17,115 @@ package Controllers {
     + SelectedBuildingId : int?
     + SelectedRoomId : int?
     + LastBuilding : BuildingDto?
+    + PendingCommand : ResolvedCommand?
+    + PendingFrame : FrameKind
+    + PendingModel : object?
+    + PendingFromHistory : bool
+    + PreviousFrame : (FrameKind, object?)
+    + CurrentScreen : ScreenSnapshot
+    + History : Stack<ScreenSnapshot>
+    + ShowingMessage : bool
+    + CanGoBack : bool
+    + SetFrame(kind, model, fromHistory) : void
+    + NavigateTo(kind, model) : void
+    + TryGoBack(out screen : ScreenSnapshot) : bool
+    + ClearHistory() : void
+    + ClearSelection() : void
+    + SelectBuilding(b : BuildingDto) : void
   }
   class Controller {
     - view : IView
     - frames : IFrameGenerator
     - commands : CommandRegistry
     - manager : IManager
-    - state : ControllerState
+    - menus : IMenuBuilder
     - ctx : ControllerContext
-    + RunAsync(ct : CancellationToken) : Task
+    + State : ControllerState
+    + IsRunning : bool
+    + Prompt : string
+    + RunAsync(startupInput, ct) : Task
+    + StartAsync(ct) : Task
+    + SupplyInputAsync(input : string, ct) : Task
+    + GetMenuAsync(ct) : Task<Menu?>
+    - RunUntilInputNeededAsync(ct) : Task
     - StepAsync() : Task<ControllerState>
+    - Dispatch() : ControllerState
+    - ExecuteAsync() : Task<ControllerState>
+    - Render() : ControllerState
+    - {static} IsOverlay(kind : FrameKind) : bool
+    - {static} IsMessage(kind : FrameKind) : bool
   }
 }
+
+note bottom of Controller
+  Render(): ramka IncorrectInput jest nakładką.
+  Rysowana jest jako Rows(PreviousFrame, IncorrectInput),
+  więc użytkownik widzi poprzedni ekran i komunikat pod nim.
+  Każda inna ramka zapisuje się jako PreviousFrame.
+  Ekran z treścią (nie komunikat, nie z historii) odkłada
+  poprzedni CurrentScreen na stos History; "back" go zdejmuje.
+end note
+
+class ScreenSnapshot <<record>> {
+  + Kind : FrameKind
+  + Model : object?
+  + SelectedBuildingId : int?
+  + SelectedRoomId : int?
+  + LastBuilding : BuildingDto?
+  + IsSameScreenAs(other) : bool
+}
+ControllerContext "1" o-- "*" ScreenSnapshot : History
+ConsoleView ..> IController : GetMenuAsync / SupplyInputAsync
+
+interface IController <<Controllers>> {
+  + IsRunning : bool
+  + Prompt : string
+  + GetMenuAsync(ct) : Task<Menu?>
+  + SupplyInputAsync(input : string, ct) : Task
+}
+IController <|.. Controller
+note top of IController
+  Odwrócona zależność wejścia:
+  widok czyta użytkownika i woła SupplyInputAsync,
+  kontroler odpowiada przez IView.WriteFrame.
+  Kontroler trafia do widoku jako parametr RunAsync
+  (nie przez konstruktor), więc w DI nie ma cyklu.
+end note
 
 package Views {
   interface IView {
     + WriteFrame(frame : IRenderable) : void
-    + ReadInput(prompt : string) : string
     + Clear() : void
-    + Select<T>(title : string, items : IEnumerable<T>) : T
+    + RunAsync(controller : IController, ct) : Task
   }
   class ConsoleView {
     - console : IAnsiConsole
+    - lastPath : IReadOnlyList<string>
+    - lastSelected : string?
+    + RunAsync(controller : IController, ct) : Task
+    - ReadInput(prompt, menu) : string
+    - Navigate(nav : MenuNavigator) : NavigationResult
+    - Remember(nav, result) : void
+    - {static} Render(nav : MenuNavigator) : IRenderable
   }
+
   class GuiView <<stub>>
   class FakeView <<tests>> {
-    + Inputs : Queue<string>
     + Frames : List<IRenderable>
+    + Menus : List<Menu?>
   }
 }
+
+package Navigation <<szczegóły: MenuNavigation.puml>> {
+  interface IMenuBuilder {
+    + BuildAsync(ctx : ControllerContext) : Task<Menu>
+  }
+  class MenuNavigator {
+    + Handle(key : ConsoleKeyInfo) : NavigationResult
+  }
+}
+Controller --> IMenuBuilder
+ConsoleView ..> MenuNavigator : używa
 
 package Frames {
   enum FrameKind {
@@ -61,11 +137,17 @@ package Frames {
     ScanResult
     Analysis
     Ranking
+    Connected
     BuildingNotFound
     RoomNotFound
     NoDbSet
     NoBuildingChosen
     IncorrectInput
+    Error
+  }
+  class RankingFrameModel <<record>> {
+    + Kind : RankingKind
+    + Rows : IReadOnlyList<RoomRankingDto>
   }
   interface IFrameGenerator {
     + Generate(kind : FrameKind, model : object? = null) : IRenderable
@@ -85,23 +167,41 @@ package Frames {
 
 package Commands {
   interface ICommand {
-    + Usage : string
-    + ExecuteAsync(args : string[], ctx : ControllerContext) : Task<CommandResult>
+    + ExecuteAsync(inv : CommandInvocation, ctx : ControllerContext) : Task<CommandResult>
+  }
+  abstract class CommandBase {
+    # TryParseId(text, out id) : bool
+    # HasFlag(inv, flag) : bool
+    # ValueAfter(inv, keyword) : int?
+    # PositionalIds(inv, keywords) : IEnumerable<int>
+  }
+  class CommandInvocation <<record>> {
+    + Name : string
+    + Args : IReadOnlyList<string>
   }
   class CommandAttribute <<Attribute>> {
     + Name : string
     + Alias : string?
+    + Usage : string
+    + Description : string
     + RequiresDb : bool
   }
+  note right of CommandAttribute : AllowMultiple = true:\nRankCommand obsługuje\nhottest/coldest/driest/wettest
   class CommandResult <<record>> {
-    + NextState : ControllerState
     + Frame : FrameKind
     + Model : object?
+    + Exit : bool
+    + FromHistory : bool
+    + {static} Show(frame, model) : CommandResult
+    + {static} Restore(frame, model) : CommandResult
+    + {static} Quit() : CommandResult
+    + {static} Usage(usage) : CommandResult
   }
   class CommandRegistry {
     - map : Dictionary<string, ICommand>
-    + DiscoverFrom(asm : Assembly, sp : IServiceProvider) : void
-    + TryResolve(input : string, out cmd, out args) : bool
+    + Descriptors : IReadOnlyList<CommandDescriptor>
+    + DiscoverFrom(asm : Assembly, sp : IServiceProvider) : CommandRegistry
+    + TryResolve(input : string, out ResolvedCommand) : bool
   }
   note bottom of CommandRegistry
     Refleksja: asm.GetTypes()
@@ -109,7 +209,7 @@ package Commands {
      .Select(t => (t, t.GetCustomAttribute<CommandAttribute>()))
     Instancje przez ActivatorUtilities.CreateInstance (DI)
   end note
-  class "ConnectCommand  [db]\nListBuildingsCommand  [ls]\nBuildingCommand  [b <id>]\nRoomCommand  [b <id> r <id>]\nScanCommand  [scan <id> (r <id>)]\nAnalyzeCommand  [analyze <id> ~--charts ~--mold ~--loss]\nRankCommand  [hottest|coldest|driest|wettest]\nHelpCommand  [help]\nExitCommand  [exit]" as AllCommands
+  class "ConnectCommand  [db sqlite|memory|external]\nListBuildingsCommand  [ls]\nBuildingCommand  [b <id>]\nRoomCommand  [b <id> r <id>]\nScanCommand  [scan <id> (r <id>)]\nAnalyzeCommand  [analyze <id> ~--charts ~--mold ~--loss]\nRankCommand  [hottest|coldest|driest|wettest]\nHomeCommand  [home | &#126;]\nBackCommand  [back | <]\nHelpCommand  [help]\nExitCommand  [exit]" as AllCommands
 }
 
 package Reflection {
@@ -162,6 +262,12 @@ SpectreExtensions ..> RTR
 RTR ..> DisplayColumnAttribute
 CommandRegistry o-- "*" ICommand
 CommandRegistry ..> CommandAttribute
-AllCommands ..|> ICommand
+AllCommands --|> CommandBase
+CommandBase ..|> ICommand
+ICommand ..> CommandInvocation
 ICommand ..> CommandResult
+' układ: Frames/Reflection/Extensions pod Controllers, Views/Navigation obok
+ControllerContext -[hidden]down-> IFrameGenerator
+CommandResult -[hidden]down-> SpectreExtensions
+IView -[hidden]down-> IMenuBuilder
 @enduml

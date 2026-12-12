@@ -1,0 +1,107 @@
+@startuml MenuNavigation
+!include Style.iuml
+title Nawigacja strzałkami – Hygrotherm.UI.ConsoleApp/Navigation
+
+interface IController <<Controllers>> {
+  + GetMenuAsync(ct) : Task<Menu?>
+  + SupplyInputAsync(input : string, ct) : Task
+}
+class Controller <<Controllers>>
+IController <|.. Controller
+interface IView <<Views>> {
+  + RunAsync(controller : IController, ct) : Task
+}
+class ConsoleView <<Views>> {
+  - lastPath : IReadOnlyList<string>
+  - lastSelected : string?
+  - Navigate(nav : MenuNavigator) : NavigationResult
+  - Remember(nav, result) : void
+}
+IView <|.. ConsoleView
+note bottom of ConsoleView
+  Terminal: menu strzałkowe (Live + Console.ReadKey).
+  Wejście z pliku/potoku: zwykłe ReadLine.
+  Po wyborze opcji zapamiętuje miejsce (LabelPath + zaznaczenie)
+  i odtwarza je w nowym menu: zostajemy w tym samym podmenu.
+  Wyjątek: "home" zaczyna od początku.
+end note
+
+package Navigation {
+  class Menu <<record>> {
+    + Title : string
+    + Items : IReadOnlyList<MenuItem>
+    + BackCommand : string?
+  }
+  class MenuItem <<record>> {
+    + Label : string
+    + Command : string?
+    + Submenu : Menu?
+    + InputPrompt : string?
+    + Description : string?
+    + {static} Run(label, command) : MenuItem
+    + {static} Open(label, submenu) : MenuItem
+    + {static} Ask(label, prompt, format) : MenuItem
+  }
+  interface IMenuBuilder {
+    + BuildAsync(ctx : ControllerContext) : Task<Menu>
+  }
+  class MenuBuilder {
+    - manager : IManager
+  }
+  class MenuNavigator {
+    + Current : Menu
+    + Selected : int
+    + Path : IReadOnlyList<string>
+    + LabelPath : IReadOnlyList<string>
+    + Restore(labelPath, selectedLabel) : void
+    + Handle(key : ConsoleKeyInfo) : NavigationResult
+    + {static} Complete(item, input) : string?
+  }
+  enum NavigationResultKind {
+    Redraw
+    Ignored
+    Execute
+    NeedInput
+    FreeText
+  }
+  class NavigationResult <<record>> {
+    + Kind : NavigationResultKind
+    + Command : string?
+    + Item : MenuItem?
+  }
+}
+
+note right of MenuBuilder
+  Menu zależy od kontekstu:
+  bez bazy → Baza danych, Pomoc, Wyjście
+  menu główne → Budynki ▸, Rankingi ▸, Baza danych ▸ ...
+  budynek → Pokoje ▸, Skan drona, Analiza ▸
+  pokój → Skan pokoju, Analiza pokoju ▸
+  BackCommand = "back", gdy ctx.CanGoBack (inaczej null)
+  Każda pozycja to komenda tekstowa ("b 1", "analyze r 4 --mold"),
+  więc dalej przechodzi przez Dispatch → Execute.
+end note
+
+note right of MenuNavigator
+  ↑ ↓  wybór (z zawijaniem)
+  → / Enter  otwórz podmenu / wykonaj
+  ← / Esc  poprzednie okno: zamyka podmenu,
+            a na najwyższym poziomie "back"
+            (poprzedni ekran z historii)
+  Home  komenda "home"
+  :  wpisanie komendy ręcznie
+end note
+
+Menu "1" o-- "*" MenuItem
+MenuItem o-- "0..1" Menu : Submenu
+IMenuBuilder <|.. MenuBuilder
+MenuBuilder ..> Menu : tworzy
+MenuNavigator --> Menu
+MenuNavigator ..> NavigationResult
+NavigationResult --> NavigationResultKind
+
+
+Controller --> IMenuBuilder : GetMenuAsync()
+ConsoleView ..> IController : 1. GetMenuAsync()\n3. SupplyInputAsync(komenda)
+ConsoleView ..> MenuNavigator : 2. klawisze → komenda
+@enduml

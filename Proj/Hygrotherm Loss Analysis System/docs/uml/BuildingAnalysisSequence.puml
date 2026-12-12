@@ -1,10 +1,11 @@
 @startuml BuildingAnalysisSequence
 !include Style.iuml
-title Sekwencja: wybór budynku (lekkie DTO), potem analiza na żądanie
+title Sekwencja: wybór budynku z menu (lekkie DTO), analiza na żądanie i cofnięcie
 
 actor User
 participant "ConsoleView" as View
 participant Controller
+participant MenuBuilder
 participant CommandRegistry as Reg
 participant "Manager" as Mgr
 participant "AnalysisService" as AS
@@ -12,27 +13,52 @@ participant "DataManager" as DM
 participant "EfBuildingDataBroker" as Broker
 database "HygroDbContext\n(SQLite)" as Db
 
+note over View, Controller
+  Pętlę wejścia prowadzi widok (IView.RunAsync).
+  Kontroler wystawia API: GetMenuAsync, SupplyInputAsync.
+end note
+
 == Wybór budynku ==
-User -> View : "b 1"
-View -> Controller : ReadInput()
+View -> Controller : GetMenuAsync()
+Controller -> MenuBuilder : BuildAsync(ctx)
+MenuBuilder --> Controller : Menu "Menu główne"
+Controller --> View : Menu
+User -> View : → Budynki ▸, Enter „Dom jednorodzinny…”
+View -> Controller : SupplyInputAsync("b 1")  (pozycja menu = komenda tekstowa)
+activate Controller
 Controller -> Reg : TryResolve("b 1")
 Reg --> Controller : BuildingCommand, ["1"]
 Controller -> Mgr : FetchBuildingAsync(1)
 Mgr -> DM : FetchBuildingAsync(1)
-DM -> Broker : Buildings().Include(Rooms)
-Broker -> Db : SELECT ...
+DM -> Broker : FetchBuildingAsync(1)
+Broker -> Db : SELECT building; SELECT rooms
 Db --> Broker : Building + Rooms
 Broker --> DM : Building
 DM --> Mgr : Building
-Mgr -> Mgr : building.ToDto()  <<extension>>
+Mgr -> DM : QueryMeasurements() (ostatni przelot każdego pokoju)
+DM --> Mgr : średnie z ostatnich skanów
+Mgr -> Mgr : building.ToDto(snapshots)  <<extension>>
 Mgr --> Controller : BuildingDto (bez analizy)
+Controller -> Controller : ctx.NavigateTo(Building)\n(poprzedni ekran na stos History)
 Controller -> View : WriteFrame(Building)
 View --> User : tabela pokoi (ReflectionTableRenderer)
+Controller --> View : (stan ReadInput)
+deactivate Controller
+note right of View
+  Menu zostaje w tym samym podmenu
+  (MenuNavigator.Restore): można od razu
+  wybrać inny budynek.
+end note
 
 == Analiza na żądanie ==
-User -> View : "analyze ~--charts ~--mold"
-View -> Controller : ReadInput()
-Controller -> Mgr : AnalyzeAsync(Request{BuildingId=1,\nParts = Charts | MoldRisk})
+View -> Controller : GetMenuAsync()
+Controller -> MenuBuilder : BuildAsync(ctx)
+MenuBuilder --> Controller : Menu budynku (Pokoje ▸, Skan, Analiza ▸ ...)
+Controller --> View : Menu
+User -> View : ← (zamyka podmenu), → Analiza budynku ▸, Enter „Wykresy”
+View -> Controller : SupplyInputAsync("analyze ~--charts")
+activate Controller
+Controller -> Mgr : AnalyzeAsync(Request{BuildingId=1,\nParts = Charts})
 Mgr -> AS : AnalyzeAsync(request)
 AS -> DM : QueryMeasurements().ForBuilding(1).InPeriod(..)
 DM -> Db : SELECT ... GROUP BY ...
@@ -41,11 +67,26 @@ loop dla każdego IAnalysisPartBuilder gdzie request.Parts.HasFlag(builder.Part)
   AS -> AS : builder.Build(ctx, report)
 end
 note right of AS
-  Statistics, Extremes, Losses nie są liczone:
+  Statistics, Extremes, MoldRisk, Losses nie są liczone:
   report.Statistics == null itd.
 end note
-AS --> Mgr : AnalysisReport (Charts, MoldRisk)
+AS --> Mgr : AnalysisReport (tylko Charts)
 Mgr --> Controller : AnalysisReport
+Controller -> Controller : ctx.NavigateTo(Analysis)
 Controller -> View : WriteFrame(Analysis)
-View --> User : BarChart + mapa ryzyka pleśni
+View --> User : wykresy (BarChart)
+Controller --> View : (stan ReadInput)
+deactivate Controller
+
+== Cofnięcie ==
+View -> Controller : GetMenuAsync()
+Controller --> View : Menu (BackCommand = "back")
+User -> View : ← na najwyższym poziomie menu
+View -> Controller : SupplyInputAsync("back")
+activate Controller
+Controller -> Controller : ctx.TryGoBack(out screen)\n(zdejmuje ekran budynku ze stosu,\nprzywraca wybór budynku/pokoju)
+Controller -> View : WriteFrame(Building)  (z historii, bez ponownego pobierania)
+View --> User : poprzedni ekran: tabela pokoi
+Controller --> View : (stan ReadInput)
+deactivate Controller
 @enduml

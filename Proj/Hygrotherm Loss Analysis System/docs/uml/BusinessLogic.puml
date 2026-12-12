@@ -11,10 +11,10 @@ package "Hygrotherm.Logic.Interfaces / Services" {
     + ConnectAsync(opt) : Task<bool>
     + ListBuildingsAsync() : Task<IReadOnlyList<BuildingSummaryDto>>
     + FetchBuildingAsync(id : int) : Task<BuildingDto?>
-    + FetchRoomAsync(bId : int, rId : int) : Task<RoomDto?>
-    + ScanAsync(bId : int, rId : int?) : Task<ScanResultDto>
-    + AnalyzeAsync(req : AnalysisRequest) : Task<AnalysisReport>
-    + RankRoomsAsync(metric : HygroMetric, top : int) : Task<IReadOnlyList<RoomRankingDto>>
+    + FetchRoomAsync(bId : int, rId : int) : Task<RoomDetailsDto?>
+    + ScanAsync(bId : int, rId : int?) : Task<IReadOnlyList<ScanResultDto>?>
+    + AnalyzeAsync(req : AnalysisRequest) : Task<AnalysisReport?>
+    + RankRoomsAsync(kind : RankingKind, top : int) : Task<IReadOnlyList<RoomRankingDto>>
   }
   class Manager {
     - data : IDataManager
@@ -26,7 +26,7 @@ package "Hygrotherm.Logic.Interfaces / Services" {
     + PerFloor(q) : IReadOnlyList<FloorStatsDto>
     + PerHourOfDay(q) : IReadOnlyList<HourlyProfileDto>
     + DailyTrend(q) : IReadOnlyList<DailyStatsDto>
-    + Rank(q, metric : HygroMetric, top : int) : IReadOnlyList<RoomRankingDto>
+    + Rank(q, kind : RankingKind, top : int) : IReadOnlyList<RoomRankingDto>
   }
   class StatisticsService
   note bottom of StatisticsService
@@ -44,18 +44,28 @@ package "Hygrotherm.Logic.Interfaces / Services" {
   }
   interface IAnalysisPartBuilder {
     + Part : AnalysisParts
-    + Build(ctx : AnalysisContext, report : AnalysisReport) : void
+    + BuildAsync(ctx : AnalysisContext, report : AnalysisReport) : Task
   }
+  class AnalysisContext {
+    + Building : Building
+    + Query : IQueryable<Measurement>
+    + GetHouseAsync() : Task<House>
+  }
+  note bottom of AnalysisContext
+    Próbki ładowane leniwie i tylko raz:
+    np. same wykresy liczą się w całości w SQL
+    i w ogóle nie pobierają pomiarów.
+  end note
   class StatisticsPartBuilder
   class ExtremesPartBuilder
   class ChartsPartBuilder
   class MoldRiskPartBuilder
   class LossesPartBuilder
   interface IMoldRiskService {
-    + Evaluate(samples : IEnumerable<HygroSample>) : MoldRiskSection
+    + Evaluate(rooms : IEnumerable<HygrothermalRoom>) : MoldRiskSection
   }
   interface ILossEstimationService {
-    + Estimate(b : Building, samples) : LossSection
+    + Estimate(house : House) : LossSection
   }
   interface IRecommendationService {
     + Suggest(report : AnalysisReport) : IReadOnlyList<string>
@@ -165,10 +175,12 @@ package "Hygrotherm.Logic.Extensions" {
     + ForRoom(this IQueryable<Measurement>, id : int)
   }
   class MappingExtensions <<static>> {
-    + ToDto(this Building) : BuildingDto
+    + ToDto(this Building, snapshots) : BuildingDto
     + ToSummaryDto(this Building) : BuildingSummaryDto
     + ToDto(this Room) : RoomDto
     + ToSample(this Measurement) : HygroSample
+    + ToSpotDto(this HygroSample, room : string) : SpotDto
+    + ToScanResultDto(this ScanSession) : ScanResultDto
   }
   class Point3DExtensions <<static>> {
     + DistanceTo(this Point3D, other : Point3D) : double
@@ -182,6 +194,8 @@ Manager --> IAnalysisService
 StatisticsService ..|> IStatisticsService
 AnalysisService ..|> IAnalysisService
 AnalysisService o-- "*" IAnalysisPartBuilder
+AnalysisService ..> AnalysisContext
+IAnalysisPartBuilder ..> AnalysisContext
 StatisticsPartBuilder ..|> IAnalysisPartBuilder
 ExtremesPartBuilder ..|> IAnalysisPartBuilder
 ChartsPartBuilder ..|> IAnalysisPartBuilder

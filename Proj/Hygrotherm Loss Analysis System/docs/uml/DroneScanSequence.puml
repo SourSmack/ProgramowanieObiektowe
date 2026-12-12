@@ -5,14 +5,21 @@ title Sekwencja: skan pokoju dronem i zapis do aktywnej bazy
 actor User
 participant "ConsoleView" as View
 participant Controller
+participant MenuBuilder
 participant "Manager" as Mgr
 participant "DataManager" as DM
 participant "DroneSensorBroker\n(źródło live)" as Drone
 participant "IBuildingDataBroker\n(Ef XOR ExternalApi)" as Broker
 database "Aktywna baza" as Db
 
-User -> View : "scan 1 r 2"
-View -> Controller : ReadInput()
+View -> Controller : GetMenuAsync()
+Controller -> MenuBuilder : BuildAsync(ctx)
+MenuBuilder --> Controller : Menu pokoju (budynek 1, pokój 2)
+Controller --> View : Menu
+User -> View : Enter „Skan drona: ten pokój”
+View -> Controller : SupplyInputAsync("scan r 2")
+activate Controller
+Controller -> Controller : budynek = ctx.SelectedBuildingId (1)
 Controller -> Mgr : ScanAsync(1, 2)
 Mgr -> DM : ScanAndStoreAsync(1, 2)
 DM -> Broker : FetchRoomAsync(1, 2)
@@ -43,4 +50,6 @@ Mgr -> Mgr : session.ToScanResultDto()  <<extension>>
 Mgr --> Controller : ScanResultDto
 Controller -> View : WriteFrame(ScanResult)
 View --> User : liczba punktów, min/max T, max RH
+Controller --> View : (stan ReadInput)
+deactivate Controller
 @enduml

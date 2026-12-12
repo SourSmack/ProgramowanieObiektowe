@@ -10,7 +10,7 @@ state Exiting : entry / zamknięcie połączenia z bazą\nexit / koniec aplikacj
 
 state MainLoop as "MainLoop  (while state != Exiting)" {
 
-  state ReadInput : entry / View.Clear()\ndo / ReadBuffer = View.ReadInput()
+  state ReadInput : czeka na View → controller.SupplyInputAsync(input)\n/ ReadBuffer = input.Trim()\n(widok: menu = controller.GetMenuAsync(),\n strzałki ↑↓→← wybierają komendę, ":" = wpisanie ręczne)
   state Dispatch <<choice>>
   state CheckDb <<choice>>
 
@@ -26,6 +26,8 @@ state MainLoop as "MainLoop  (while state != Exiting)" {
     state Analyze : report = Manager.AnalyzeAsync(request)\n(tylko zamówione AnalysisParts)
     state Rank : ranking = Manager.RankRoomsAsync(metric, top)
     state Connect : Manager.ConnectAsync(options)
+    state GoHome : ctx.ClearSelection()\n(baza zostaje wybrana)
+    state GoBack : ctx.TryGoBack(out screen)\nprzywraca wybór budynku/pokoju\n(z komunikatu: ekran pod nim)
     state bNull <<choice>>
     state hasB <<choice>>
     state rNull <<choice>>
@@ -37,23 +39,28 @@ state MainLoop as "MainLoop  (while state != Exiting)" {
     cmd -down-> Analyze : "analyze [<id>] [~--charts ~--mold ~--loss]"
     cmd -down-> Rank : "hottest|coldest|driest|wettest"
     cmd -down-> Connect : "db sqlite|memory|external"
+    cmd -down-> GoHome : "home" / "&#126;"
+    cmd -down-> GoBack : "back" / "<"\n(← / Esc w menu)
     FetchBuilding -down-> bNull
     FetchRoom -down-> hasB
     hasB -down-> rNull : budynek wybrany
   }
 
-  state RenderFrame as "RenderFrame  (View.WriteFrame(...))" {
+  state RenderFrame as "RenderFrame  (View.Clear(); View.WriteFrame(...))" {
     state ShowBuilding
     state ShowRoom
     state ShowScanResult
     state ShowAnalysis
     state ShowRanking
     state ShowConnected
+    state ShowMenu : ramka Default (menu startowe)
+    state ShowPrevious : poprzedni ekran z historii\n(FromHistory: bez ponownego Push)
     state BuildingNotFound
     state RoomNotFound
     state NoBuildingChosen
     state NoDbSet
-    state IncorrectInput
+    state IncorrectInput : entry / WriteFrame(PreviousFrame + IncorrectInput)\n(poprzedni ekran zostaje, komunikat pod nim)
+    state Error
   }
 
   CheckDb -down-> Execute : [else]
@@ -69,8 +76,11 @@ state MainLoop as "MainLoop  (while state != Exiting)" {
   Analyze -down-> ShowAnalysis
   Rank -down-> ShowRanking
   Connect -down-> ShowConnected
+  GoHome -down-> ShowMenu
+  GoBack -down-> ShowPrevious
 
-  RenderFrame -up-> ReadInput : po wyświetleniu ramki\nZAWSZE następna komenda
+  Execute -down-> Error : wyjątek\n(np. zewnętrzna baza)
+  RenderFrame -up-> ReadInput : po wyświetleniu ramki\nZAWSZE następna komenda\n[ramka != IncorrectInput] / PreviousFrame = ramka\n[ekran z treścią, nie z historii] / History.Push(CurrentScreen)\n[komunikat] / ShowingMessage = true
 }
 
 Default -down-> ReadInput
@@ -83,5 +93,8 @@ note right of MainLoop
   jednej ramki z RenderFrame, po czym
   wraca do ReadInput.
   Pętla kończy się tylko komendą "exit".
+  Pętlę wejścia prowadzi widok (IView.RunAsync):
+  każde SupplyInputAsync przechodzi
+  ReadInput → ... → ReadInput i oddaje sterowanie.
 end note
 @enduml
