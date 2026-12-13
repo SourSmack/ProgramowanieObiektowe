@@ -4,7 +4,7 @@ allowmixing
 title Interfejs użytkownika – Hygrotherm.UI.ConsoleApp (Spectre.Console)
 
 package Controllers {
-  enum ControllerState {
+  enum "Controller.ControllerState" as ControllerState {
     Default
     ReadInput
     Dispatch
@@ -16,8 +16,8 @@ package Controllers {
     + ReadBuffer : string
     + SelectedBuildingId : int?
     + SelectedRoomId : int?
-    + LastBuilding : BuildingDto?
-    + PendingCommand : ResolvedCommand?
+    + LastBuilding : Building?
+    + PendingCommand : CommandRegistry.Resolved?
     + PendingFrame : FrameKind
     + PendingModel : object?
     + PendingFromHistory : bool
@@ -30,15 +30,16 @@ package Controllers {
     + NavigateTo(kind, model) : void
     + TryGoBack(out screen : ScreenSnapshot) : bool
     + ClearHistory() : void
+    + ForgetScreens(buildingId : int, roomId : int?) : void
     + ClearSelection() : void
-    + SelectBuilding(b : BuildingDto) : void
+    + SelectBuilding(b : Building) : void
   }
   class Controller {
     - view : IView
     - frames : IFrameGenerator
     - commands : CommandRegistry
     - manager : IManager
-    - menus : IMenuBuilder
+    - menus : MenuBuilder
     - ctx : ControllerContext
     + State : ControllerState
     + IsRunning : bool
@@ -66,15 +67,16 @@ note bottom of Controller
   poprzedni CurrentScreen na stos History; "back" go zdejmuje.
 end note
 
-class ScreenSnapshot <<record>> {
+class "ControllerContext.ScreenSnapshot" as ScreenSnapshot <<record>> {
   + Kind : FrameKind
   + Model : object?
   + SelectedBuildingId : int?
   + SelectedRoomId : int?
-  + LastBuilding : BuildingDto?
+  + LastBuilding : Building?
   + IsSameScreenAs(other) : bool
 }
 ControllerContext "1" o-- "*" ScreenSnapshot : History
+ControllerContext +-- ScreenSnapshot
 ConsoleView ..> IController : GetMenuAsync / SupplyInputAsync
 
 interface IController <<Controllers>> {
@@ -109,7 +111,6 @@ package Views {
     - {static} Render(nav : MenuNavigator) : IRenderable
   }
 
-  class GuiView <<stub>>
   class FakeView <<tests>> {
     + Frames : List<IRenderable>
     + Menus : List<Menu?>
@@ -117,44 +118,23 @@ package Views {
 }
 
 package Navigation <<szczegóły: MenuNavigation.puml>> {
-  interface IMenuBuilder {
+  class MenuBuilder {
     + BuildAsync(ctx : ControllerContext) : Task<Menu>
   }
   class MenuNavigator {
-    + Handle(key : ConsoleKeyInfo) : NavigationResult
+    + Handle(key : ConsoleKeyInfo) : Result
   }
 }
-Controller --> IMenuBuilder
+Controller --> MenuBuilder
 ConsoleView ..> MenuNavigator : używa
 
 package Frames {
-  enum FrameKind {
-    Default
-    Help
-    BuildingList
-    Building
-    Room
-    ScanResult
-    Analysis
-    Ranking
-    Connected
-    BuildingNotFound
-    RoomNotFound
-    NoDbSet
-    NoBuildingChosen
-    IncorrectInput
-    Error
-  }
-  class RankingFrameModel <<record>> {
-    + Kind : RankingKind
-    + Rows : IReadOnlyList<RoomRankingDto>
-  }
   interface IFrameGenerator {
     + Generate(kind : FrameKind, model : object? = null) : IRenderable
   }
   class SpectreFrameGenerator {
-    - Building(dto : BuildingDto) : IRenderable
-    - Room(dto : RoomDto) : IRenderable
+    - Building(b : Building) : IRenderable
+    - Room(r : Room) : IRenderable
     - Analysis(r : AnalysisReport) : IRenderable
   }
   note bottom of SpectreFrameGenerator
@@ -166,16 +146,17 @@ package Frames {
 }
 
 package Commands {
-  interface ICommand {
-    + ExecuteAsync(inv : CommandInvocation, ctx : ControllerContext) : Task<CommandResult>
-  }
   abstract class CommandBase {
+    + {abstract} ExecuteAsync(inv : CommandInvocation, ctx : ControllerContext) : Task<CommandResult>
     # TryParseId(text, out id) : bool
     # HasFlag(inv, flag) : bool
     # ValueAfter(inv, keyword) : int?
     # PositionalIds(inv, keywords) : IEnumerable<int>
+    # Fields(inv) : IReadOnlyList<string>
+    # TryNumber(text, out value) : bool
+    # IsConfirmed(inv) : bool
   }
-  class CommandInvocation <<record>> {
+  class "CommandRegistry.CommandInvocation" as CommandInvocation <<record>> {
     + Name : string
     + Args : IReadOnlyList<string>
   }
@@ -186,8 +167,8 @@ package Commands {
     + Description : string
     + RequiresDb : bool
   }
-  note right of CommandAttribute : AllowMultiple = true:\nRankCommand obsługuje\nhottest/coldest/driest/wettest
-  class CommandResult <<record>> {
+  note right of CommandAttribute : AllowMultiple = true:\nRankCommand obsługuje\nhottest/coldest/driest/wettest\n(plik CommandRegistry.cs)
+  class "CommandRegistry.CommandResult" as CommandResult <<record>> {
     + Frame : FrameKind
     + Model : object?
     + Exit : bool
@@ -198,26 +179,54 @@ package Commands {
     + {static} Usage(usage) : CommandResult
   }
   class CommandRegistry {
-    - map : Dictionary<string, ICommand>
-    + Descriptors : IReadOnlyList<CommandDescriptor>
+    - map : Dictionary<string, CommandBase>
+    + Descriptors : IReadOnlyList<Descriptor>
     + DiscoverFrom(asm : Assembly, sp : IServiceProvider) : CommandRegistry
-    + TryResolve(input : string, out ResolvedCommand) : bool
+    + TryResolve(input : string, out Resolved) : bool
   }
   note bottom of CommandRegistry
     Refleksja: asm.GetTypes()
-     .Where(t => typeof(ICommand).IsAssignableFrom(t) && !t.IsAbstract)
+     .Where(t => typeof(CommandBase).IsAssignableFrom(t) && !t.IsAbstract)
      .Select(t => (t, t.GetCustomAttribute<CommandAttribute>()))
     Instancje przez ActivatorUtilities.CreateInstance (DI)
   end note
-  class "ConnectCommand  [db sqlite|memory|external]\nListBuildingsCommand  [ls]\nBuildingCommand  [b <id>]\nRoomCommand  [b <id> r <id>]\nScanCommand  [scan <id> (r <id>)]\nAnalyzeCommand  [analyze <id> ~--charts ~--mold ~--loss]\nRankCommand  [hottest|coldest|driest|wettest]\nHomeCommand  [home | &#126;]\nBackCommand  [back | <]\nHelpCommand  [help]\nExitCommand  [exit]" as AllCommands
+  class "ConnectCommand  [db sqlite|memory|external]\nListBuildingsCommand  [ls]\nBuildingCommand  [b <id>]\nRoomCommand  [b <id> r <id>]\nScanCommand  [scan <id> (r <id>)]\nAnalyzeCommand  [analyze <id> ~--charts ~--mold ~--loss]\nRankCommand  [hottest|coldest|driest|wettest]\nEditBuildingsCommand  [ab <pola; …> | rb <id> tak]\nEditRoomsCommand  [ar <pola; …> | rr <id> tak]\nHomeCommand  [home | &#126;]\nBackCommand  [back | <]\nHelpCommand  [help]\nExitCommand  [exit]" as AllCommands
+}
+
+package "Hygrotherm.DTO" as DTOPkg {
+  package "DTO/Frames" {
+    enum FrameKind {
+      Default
+      Help
+      BuildingList
+      Building
+      Room
+      ScanResult
+      Analysis
+      Ranking
+      Connected
+      BuildingNotFound
+      RoomNotFound
+      NoDbSet
+      NoBuildingChosen
+      IncorrectInput
+      Error
+    }
+    class RankingFrameModel <<record>> {
+      + Kind : RankingKind
+      + Rows : IReadOnlyList<RoomRanking>
+    }
+  }
+  package "DTO/Attributes" {
+    class DisplayColumnAttribute <<Attribute>> {
+      + Header : string
+      + Format : string?
+      + Order : int
+    }
+  }
 }
 
 package Reflection {
-  class DisplayColumnAttribute <<Attribute>> <<Hygrotherm.DTO>> {
-    + Header : string
-    + Format : string?
-    + Order : int
-  }
   class "ReflectionTableRenderer<T>" as RTR <<static>> {
     - {static} columns : PropertyInfo[] <<cache>>
     + Render(items : IEnumerable<T>) : Table
@@ -233,7 +242,7 @@ package Extensions {
   class SpectreExtensions <<static>> {
     + ToTable<T>(this IEnumerable<T>) : Table
     + ToBarChart(this ChartSeries) : BarChart
-    + ToHeatmap(this IEnumerable<HygroSample>, b : BoundingBox3D) : Canvas
+    + ToHeatmap(this IReadOnlyList<HamSample>, targetWidth : int) : Canvas
     + Colorize(this double temperatureC) : Color
   }
 }
@@ -242,16 +251,14 @@ class "System.Console / IAnsiConsole" as SysConsole
 actor User
 
 Controller *-- ControllerContext
-Controller --> ControllerState
+Controller +-- ControllerState
 Controller o-- IView
 Controller o-- IFrameGenerator
 Controller o-- CommandRegistry
 interface IManager <<Hygrotherm.Logic>>
 Controller --> IManager : <<association>>
 ConsoleView ..|> IView
-GuiView ..|> IView
 FakeView ..|> IView
-ConsoleView .. GuiView : {xor}
 ConsoleView ..> SysConsole
 User ..> IView : use
 SpectreFrameGenerator ..|> IFrameGenerator
@@ -260,14 +267,15 @@ SpectreFrameGenerator ..> RTR
 SpectreFrameGenerator ..> SpectreExtensions
 SpectreExtensions ..> RTR
 RTR ..> DisplayColumnAttribute
-CommandRegistry o-- "*" ICommand
+CommandRegistry o-- "*" CommandBase
 CommandRegistry ..> CommandAttribute
 AllCommands --|> CommandBase
-CommandBase ..|> ICommand
-ICommand ..> CommandInvocation
-ICommand ..> CommandResult
+CommandBase ..> CommandInvocation
+CommandBase ..> CommandResult
+CommandRegistry +-- CommandInvocation
+CommandRegistry +-- CommandResult
 ' układ: Frames/Reflection/Extensions pod Controllers, Views/Navigation obok
 ControllerContext -[hidden]down-> IFrameGenerator
 CommandResult -[hidden]down-> SpectreExtensions
-IView -[hidden]down-> IMenuBuilder
+IView -[hidden]down-> MenuBuilder
 @enduml

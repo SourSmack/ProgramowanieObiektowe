@@ -1,0 +1,100 @@
+@startuml StartupSequence
+!include Style.iuml
+title Sekwencja: uruchomienie aplikacji (dotnet run -- db sqlite)
+
+actor User
+participant "Program.cs" as Program
+participant "ServiceCollection\n/ ServiceProvider (DI)" as DI
+participant "CommandRegistry" as Reg
+participant Controller
+participant "ConsoleView" as View
+participant "Manager" as Mgr
+participant "DataManager" as DM
+participant "LocalDbBroker" as Broker
+database "hygrotherm.db" as Db
+
+User -> Program : dotnet run -- db sqlite
+activate Program
+Program -> Program : Console.OutputEncoding = UTF8
+
+== 1. Rejestracja usług (nic jeszcze nie powstaje) ==
+Program -> DI : AddHygrothermCore()
+note right of DI
+  DAL: IBroker × 3 (DroneBroker, LocalDbBroker,
+  ExternalDbBroker), IDataManager → DataManager
+  Logic: StatisticsService, IAnalysisPartBuilder × 5,
+  AnalysisService, IManager → Manager
+end note
+Program -> DI : AddHygrothermConsoleUi()
+note right of DI
+  IAnsiConsole, IView → ConsoleView, IFrameGenerator,
+  MenuBuilder, CommandRegistry (fabryka), Controller
+end note
+Program -> DI : BuildServiceProvider()
+
+== 2. Tworzenie obiektów: DI buduje Controller razem z zależnościami ==
+Program -> DI : GetRequiredService<Controller>()
+activate DI
+DI -> DI : ConsoleView, SpectreFrameGenerator
+DI -> DI : brokerzy → DataManager(brokers)
+DI -> DI : part buildery → AnalysisService → Manager
+DI -> DI : MenuBuilder(manager)
+DI -> Reg : new CommandRegistry().DiscoverFrom(assembly, sp)
+activate Reg
+loop każda klasa w assembly (refleksja: GetTypes)
+  Reg -> Reg : dziedziczy po CommandBase i ma [Command]?\n(GetCustomAttributes<CommandAttribute>)
+  alt tak
+    Reg -> DI : ActivatorUtilities.CreateInstance(type)\n(wstrzykuje IManager / CommandRegistry)
+    DI --> Reg : obiekt komendy
+    Reg -> Reg : Register: słownik nazwa i alias → komenda,\nopis do tabeli help
+  else nie
+    Reg -> Reg : pomiń
+  end
+end
+Reg --> DI : rejestr (np. "analyze", "a" → AnalyzeCommand)
+deactivate Reg
+DI --> Program : Controller(view, frames, commands, manager, menus)
+deactivate DI
+
+== 3. Start kontrolera ==
+Program -> Controller : RunAsync(["db sqlite"])
+activate Controller
+Controller -> Controller : StartAsync: stan Default
+Controller -> View : WriteFrame(ekran powitalny)
+Controller -> Controller : stan ReadInput
+
+== 4. Argumenty wywołania jako pierwsza komenda ==
+Controller -> Controller : SupplyInputAsync("db sqlite")\nDispatch → ConnectCommand
+Controller -> Mgr : ConnectAsync(LocalDb, null)
+Mgr -> DM : ConnectAsync(LocalDb, null)
+DM -> Broker : ConnectAsync("hygrotherm.db")
+activate Broker
+Broker -> Db : otwarcie pliku (HamDbContext)
+Broker -> Db : MigrateAsync(): brakujące migracje
+Broker -> Db : seed danych przykładowych,\ngdy nie ma budynków
+Broker --> DM : true
+deactivate Broker
+DM -> DM : aktywna baza = LocalDbBroker
+DM --> Mgr : true
+Mgr --> Controller : true
+Controller -> View : WriteFrame(„Połączono z bazą …”)
+
+== 5. Sterowanie przejmuje widok ==
+Controller -> View : RunAsync(controller)
+activate View
+loop dopóki controller.IsRunning
+  View -> Controller : GetMenuAsync()
+  Controller --> View : Menu (z MenuBuilder)
+  User -> View : strzałki / Enter / :komenda
+  View -> Controller : SupplyInputAsync(komenda)
+  Controller -> View : WriteFrame(nowy ekran)
+end
+note over View, Controller
+  Komenda exit ustawia IsRunning = false:
+  pętla się kończy, RunAsync wraca do Program.cs,
+  a await using zwalnia ServiceProvider (Dispose brokerów i bazy).
+end note
+deactivate View
+deactivate Controller
+deactivate Program
+@enduml

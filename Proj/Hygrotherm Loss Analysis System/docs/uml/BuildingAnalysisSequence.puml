@@ -10,8 +10,8 @@ participant CommandRegistry as Reg
 participant "Manager" as Mgr
 participant "AnalysisService" as AS
 participant "DataManager" as DM
-participant "EfBuildingDataBroker" as Broker
-database "HygroDbContext\n(SQLite)" as Db
+participant "LocalDbBroker" as Broker
+database "HamDbContext\n(SQLite)" as Db
 
 note over View, Controller
   Pętlę wejścia prowadzi widok (IView.RunAsync).
@@ -35,10 +35,10 @@ Broker -> Db : SELECT building; SELECT rooms
 Db --> Broker : Building + Rooms
 Broker --> DM : Building
 DM --> Mgr : Building
-Mgr -> DM : QueryMeasurements() (ostatni przelot każdego pokoju)
-DM --> Mgr : średnie z ostatnich skanów
-Mgr -> Mgr : building.ToDto(snapshots)  <<extension>>
-Mgr --> Controller : BuildingDto (bez analizy)
+Mgr -> DM : QueryScans() (tylko ostatni przelot każdego pokoju + pomiary)
+DM --> Mgr : ScanSession[]
+Mgr -> Mgr : room.Scans = [ostatni skan]
+Mgr --> Controller : Building (encja = DTO; średnie liczy sama, bez analizy)
 Controller -> Controller : ctx.NavigateTo(Building)\n(poprzedni ekran na stos History)
 Controller -> View : WriteFrame(Building)
 View --> User : tabela pokoi (ReflectionTableRenderer)
@@ -58,7 +58,7 @@ Controller --> View : Menu
 User -> View : ← (zamyka podmenu), → Analiza budynku ▸, Enter „Wykresy”
 View -> Controller : SupplyInputAsync("analyze ~--charts")
 activate Controller
-Controller -> Mgr : AnalyzeAsync(Request{BuildingId=1,\nParts = Charts})
+Controller -> Mgr : AnalyzeAsync(AnalysisRequest{BuildingId=1,\nParts = Charts})
 Mgr -> AS : AnalyzeAsync(request)
 AS -> DM : QueryMeasurements().ForBuilding(1).InPeriod(..)
 DM -> Db : SELECT ... GROUP BY ...

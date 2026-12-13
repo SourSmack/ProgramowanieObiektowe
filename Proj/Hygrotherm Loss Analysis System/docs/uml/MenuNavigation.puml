@@ -27,6 +27,22 @@ note bottom of ConsoleView
 end note
 
 package Navigation {
+  class MenuBuilder {
+    - manager : IManager
+    + BuildAsync(ctx : ControllerContext) : Task<Menu>
+  }
+  class MenuNavigator {
+    + Current : Menu
+    + Selected : int
+    + Path : IReadOnlyList<string>
+    + LabelPath : IReadOnlyList<string>
+    + Restore(labelPath, selectedLabel) : void
+    + Handle(key : ConsoleKeyInfo) : NavigationResult
+    + {static} Complete(item, input) : string?
+  }
+}
+
+package "Hygrotherm.DTO/Navigation" {
   class Menu <<record>> {
     + Title : string
     + Items : IReadOnlyList<MenuItem>
@@ -42,29 +58,14 @@ package Navigation {
     + {static} Open(label, submenu) : MenuItem
     + {static} Ask(label, prompt, format) : MenuItem
   }
-  interface IMenuBuilder {
-    + BuildAsync(ctx : ControllerContext) : Task<Menu>
-  }
-  class MenuBuilder {
-    - manager : IManager
-  }
-  class MenuNavigator {
-    + Current : Menu
-    + Selected : int
-    + Path : IReadOnlyList<string>
-    + LabelPath : IReadOnlyList<string>
-    + Restore(labelPath, selectedLabel) : void
-    + Handle(key : ConsoleKeyInfo) : NavigationResult
-    + {static} Complete(item, input) : string?
-  }
-  enum NavigationResultKind {
+  enum "NavigationResultKind" as NavResultKind {
     Redraw
     Ignored
     Execute
     NeedInput
     FreeText
   }
-  class NavigationResult <<record>> {
+  class "NavigationResult" as NavResult <<record>> {
     + Kind : NavigationResultKind
     + Command : string?
     + Item : MenuItem?
@@ -74,9 +75,9 @@ package Navigation {
 note right of MenuBuilder
   Menu zależy od kontekstu:
   bez bazy → Baza danych, Pomoc, Wyjście
-  menu główne → Budynki ▸, Rankingi ▸, Baza danych ▸ ...
-  budynek → Pokoje ▸, Skan drona, Analiza ▸
-  pokój → Skan pokoju, Analiza pokoju ▸
+  menu główne → Budynki ▸ (+ Dodaj budynek…), Rankingi ▸, Baza danych ▸ ...
+  budynek → Pokoje ▸ (+ Dodaj pokój…), Skan drona, Analiza ▸, Usuń ten budynek…
+  pokój → Skan pokoju, Analiza pokoju ▸, Usuń ten pokój…
   BackCommand = "back", gdy ctx.CanGoBack (inaczej null)
   Każda pozycja to komenda tekstowa ("b 1", "analyze r 4 --mold"),
   więc dalej przechodzi przez Dispatch → Execute.
@@ -94,14 +95,13 @@ end note
 
 Menu "1" o-- "*" MenuItem
 MenuItem o-- "0..1" Menu : Submenu
-IMenuBuilder <|.. MenuBuilder
 MenuBuilder ..> Menu : tworzy
 MenuNavigator --> Menu
-MenuNavigator ..> NavigationResult
-NavigationResult --> NavigationResultKind
+MenuNavigator ..> NavResult
+NavResult --> NavResultKind
 
 
-Controller --> IMenuBuilder : GetMenuAsync()
+Controller --> MenuBuilder : GetMenuAsync()
 ConsoleView ..> IController : 1. GetMenuAsync()\n3. SupplyInputAsync(komenda)
 ConsoleView ..> MenuNavigator : 2. klawisze → komenda
 @enduml

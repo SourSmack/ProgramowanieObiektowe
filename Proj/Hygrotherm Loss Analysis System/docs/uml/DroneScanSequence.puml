@@ -8,8 +8,8 @@ participant Controller
 participant MenuBuilder
 participant "Manager" as Mgr
 participant "DataManager" as DM
-participant "DroneSensorBroker\n(źródło live)" as Drone
-participant "IBuildingDataBroker\n(Ef XOR ExternalApi)" as Broker
+participant "DroneBroker\n(źródło live)" as Drone
+participant "DbBroker\n(LocalDb XOR ExternalDb)" as Broker
 database "Aktywna baza" as Db
 
 View -> Controller : GetMenuAsync()
@@ -27,9 +27,9 @@ Broker -> Db : SELECT room
 Db --> Broker : Room (Bounds)
 Broker --> DM : Room
 
-DM -> Drone : ScanRoomAsync(room, gridStepM = 0.5)
+DM -> Drone : ScanRoomAsync(room, gridStepM = 1.0)
 activate Drone
-loop dla każdego punktu siatki XYZ w room.Bounds
+loop dla każdego punktu siatki: X, Y co gridStepM (środki kratek) × Z ∈ {0,3; 1,2; 2,2} w room.Bounds
   Drone -> Drone : odczyt T i RH w punkcie
 end
 Drone --> DM : ScanSession { Measurements[] }
@@ -46,8 +46,7 @@ note over DM, Broker
 end note
 
 DM --> Mgr : ScanSession
-Mgr -> Mgr : session.ToScanResultDto()  <<extension>>
-Mgr --> Controller : ScanResultDto
+Mgr --> Controller : ScanSession (encja = DTO,\nsama liczy punkty, min/max)
 Controller -> View : WriteFrame(ScanResult)
 View --> User : liczba punktów, min/max T, max RH
 Controller --> View : (stan ReadInput)

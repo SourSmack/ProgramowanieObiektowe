@@ -1,6 +1,6 @@
 @startuml DatabaseSchema
 !include Style.iuml
-title Schemat bazy danych (wynik migracji InitialCreate)
+title Schemat bazy danych (migracje InitialCreate + HamSampleComposition)
 hide circle
 skinparam linetype ortho
 
@@ -49,7 +49,7 @@ entity Measurements {
   RelativeHumidity : REAL
   Position_X / Y / Z : REAL
   --
-  IX (ScanSessionId, Timestamp)
+  IX (ScanSessionId)
 }
 
 Buildings ||--|{ Rooms

@@ -3,47 +3,52 @@
 {T
 + <b>HygrothermLossAnalysis.sln
 ++ src
-+++ <b>Hygrotherm.Model</b>  | encje i model przestrzenny (bez zależności)
-++++ Structure              | EntityBase, Building, Room, Drone, ScanSession, Measurement
-++++ Spatial                | Point3D, BoundingBox3D, GeoLocation, ISpatial, ISpatialSample, IRoom<T>, IBuilding<T>
-++++ Enums                  | HygroMetric
-+++ <b>Hygrotherm.DTO</b>    | obiekty transferowe (to idzie do UI)
-++++ Dto                    | BuildingSummaryDto, BuildingDto, RoomDto, ScanResultDto
-++++ Analysis               | AnalysisRequest, AnalysisParts, AnalysisReport, *Section, ChartSeries
++++ <b>Hygrotherm.Model</b>  | model w łańcuchu Core → Ham3d (bez zależności)
+++++ Core                   | ISample, ISampleSet<T>, SampleSetBase<T>, IBuilding<T>, StatisticsExtensions (bez XYZ i T/RH)
+++++ Ham3d                  | moduł humidity-air-moisture 3D: Ham3dHouse (agreguje Ham3dRoom), Ham3dRoom
++++++ GeoSpatial            | Point3D, BoundingBox3D, GeoLocation
++++++ EnvironmentalMeasurements | HamSample (+ zagnieżdżony struct HamMetric)
++++ <b>Hygrotherm.DTO</b>    | dane przekazywane między klasami (stan klasy zostaje w niej zagnieżdżony)
+++++ Entities               | encje EF = DTO: EntityBase, Building, Room, Drone, ScanSession, Measurement (zawiera HamSample)
+++++ Statistics             | RankingKind, RoomRanking, RoomStats, FloorStats, HourlyProfile, DailyStats
+++++ Analysis               | AnalysisRequest (+ Part), AnalysisReport (+ sekcje)
+++++ Navigation             | Menu, MenuItem, NavigationResult, NavigationResultKind
+++++ Frames                 | FrameKind, RankingFrameModel
 ++++ Attributes             | DisplayColumnAttribute
 +++ <b>Hygrotherm.DAL</b>    | dostęp do danych (EF Core CodeFirst)
-++++ Interfaces             | IDataBroker, IDataManager, IBuildingDataBroker, IBuildingDataBrokerFactory, ISensorDataBroker
-++++ Options                | DataSourceOptions, DataSourceKind
-++++ Simulation             | ClimateSimulator, RoomClimateProfile (symulacja lotu drona)
-++++ Brokers                | DataBrokerBase, DroneSensorBroker (live), EfBuildingDataBroker XOR ExternalApiBuildingDataBroker, BuildingDataBrokerFactory
-++++ Context                | HygroDbContext, HygroDbContextFactory (design-time)
-++++ Configurations         | BuildingConfiguration, RoomConfiguration, DroneConfiguration, ScanSessionConfiguration, ...
-++++ Seed                   | SampleData (HasData + UseSeeding)
-++++ Migrations             | InitialCreate (generowane: dotnet ef)
-++++ DataManager.cs         | implementacja IDataManager
+++++ DataManager.cs         | agreguje listę brokerów; zagnieżdżony enum DataSourceOptions (Drone, LocalDb, ExternalDb)
+++++ IDataManager.cs        | API warstwy danych dla Logic
+++++ Brokers                | IBroker; DroneBroker (live); DbBroker (abstract) ← LocalDbBroker XOR ExternalDbBroker
+++++ Database               | HamDbContext.cs (+ HamDbContextFactory, design-time)
++++++ EntitiesMaker         | konfiguracje encji: BuildingConfiguration, RoomConfiguration, DroneConfiguration, ScanSessionConfiguration, ...
++++++ Seed                  | SampleData (HasData + UseSeeding)
+++++ Migrations             | InitialCreate, HamSampleComposition (generowane: dotnet ef)
 +++ <b>Hygrotherm.Logic</b>  | logika biznesowa
-++++ Interfaces             | IManager, IStatisticsService, IAnalysisService, IAnalysisPartBuilder, IMoldRiskService, ILossEstimationService, IRecommendationService
-++++ Services               | Manager, StatisticsService, AnalysisService, AnalysisContext, MoldRiskService, LossEstimationService, RecommendationService
-+++++ ReportParts           | StatisticsPartBuilder, ExtremesPartBuilder, ChartsPartBuilder, MoldRiskPartBuilder, LossesPartBuilder
-++++ Domain                 | HygroSample, SpatialRoomBase<T>, HygrothermalRoom, House
-++++ ServiceCollectionExtensions.cs | AddHygrothermCore() – rejestracja DI
-++++ Extensions             | StatisticsExtensions, HygroSampleExtensions, QueryableMeasurementExtensions, MappingExtensions, Point3DExtensions
+++++ Manager.cs, IManager.cs | fasada dla UI (zwraca DTO)
+++++ Analysis               | AnalysisService, AnalysisContext, IAnalysisPartBuilder, Recommendations
++++++ Parts                 | StatisticsPartBuilder, ExtremesPartBuilder, ChartsPartBuilder, MoldRiskPartBuilder, LossesPartBuilder
+++++ Statistics             | StatisticsService (LINQ GroupBy, bezstanowy)
+++++ Extensions             | QueryableMeasurementExtensions
+++++ ServiceCollectionExtensions.cs | AddHygrothermCore() – rejestracja DI (brokerzy, serwisy)
 +++ <b>Hygrotherm.UI.ConsoleApp</b> | interfejs Spectre.Console
-++++ Controllers            | IController (API: SupplyInputAsync), Controller, ControllerState, ControllerContext, ScreenSnapshot
-++++ Views                  | IView, ConsoleView (menu strzałkowe), GuiView (stub)
-++++ Navigation             | Menu, MenuItem, MenuNavigator, IMenuBuilder, MenuBuilder
-++++ Frames                 | IFrameGenerator, SpectreFrameGenerator, FrameKind, RankingFrameModel
-++++ Commands               | ICommand, CommandBase, CommandAttribute, CommandResult, CommandRegistry
-+++++ Implementations       | BuildingCommand, RoomCommand, ScanCommand, AnalyzeCommand, RankCommand, ConnectCommand, HomeCommand, BackCommand, ...
+++++ Controllers            | IController (API: SupplyInputAsync), Controller (+ ControllerState), ControllerContext (+ ScreenSnapshot)
+++++ Views                  | IView, ConsoleView (menu strzałkowe)
+++++ Navigation             | MenuNavigator, MenuBuilder
+++++ Frames                 | IFrameGenerator, SpectreFrameGenerator
+++++ Commands               | CommandBase, CommandRegistry (+ CommandInvocation, CommandResult, Resolved, Descriptor; w pliku CommandAttribute)
++++++ Implementations       | BuildingCommand, RoomCommand, ScanCommand, AnalyzeCommand, RankCommand, EditBuildingsCommand, EditRoomsCommand, ConnectCommand, HomeCommand, BackCommand, ...
 ++++ Reflection             | ReflectionTableRenderer<T>
 ++++ Extensions             | SpectreExtensions
 ++++ Program.cs             | DI (ServiceCollection), konfiguracja
+++ Simulation               | ClimateSimulator, RoomProfiles (+ Profile) (symulacja drona; kompiluje ją DAL)
 ++ tests
 +++ <b>Hygrotherm.Tests</b>  | xUnit + SQLite :memory:
 ++++ Infrastructure         | TestData, FakeView, RecordingFrameGenerator
-++++ Logic                  | StatisticsServiceTests, AnalysisServiceTests, HygrothermalRoomTests, *ExtensionsTests
-++++ DAL                    | DataManagerTests
-++++ UI                     | ControllerTests, CommandRegistryTests, ReflectionTableRendererTests
+++++ DTO                    | EntityReadingsTests
+++++ Model                  | ModuleChainTests, Ham3dRoomTests, HamSampleTests, StatisticsExtensionsTests
+++++ Logic                  | StatisticsServiceTests, AnalysisServiceTests
+++++ DAL                    | DataManagerTests, EditDataTests
+++++ UI                     | ControllerTests, CommandRegistryTests, MenuNavigatorTests, MenuBuilderTests, EditCommandsTests, ReflectionTableRendererTests
 ++ docs/uml                 | ten projekt
 }
 }

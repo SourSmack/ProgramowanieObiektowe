@@ -23,7 +23,7 @@ state MainLoop as "MainLoop  (while state != Exiting)" {
     state FetchBuilding : building = Manager.FetchBuildingAsync(id)
     state FetchRoom : room = Manager.FetchRoomAsync(bId, rId)
     state Scan : result = Manager.ScanAsync(bId, rId?)\n(dron -> zapis do aktywnej bazy)
-    state Analyze : report = Manager.AnalyzeAsync(request)\n(tylko zamówione AnalysisParts)
+    state Analyze : report = Manager.AnalyzeAsync(request)\n(tylko zamówione AnalysisRequest.Parts)
     state Rank : ranking = Manager.RankRoomsAsync(metric, top)
     state Connect : Manager.ConnectAsync(options)
     state GoHome : ctx.ClearSelection()\n(baza zostaje wybrana)

@@ -1,6 +1,6 @@
 @startuml EntityModel
 !include Style.iuml
-title Encje EF Core (CodeFirst) – Hygrotherm.Model.Structure
+title Encje EF Core (CodeFirst) = DTO – Hygrotherm.DTO.Entities\n(wyliczone właściwości bez settera nie trafiają do bazy)
 
 abstract class EntityBase {
   + Id : int
@@ -14,6 +14,10 @@ class Building {
   + YearBuilt : int
   + HeatedAreaM2 : double
   + Rooms : ICollection<Room>
+  .. wyliczone ..
+  + RoomCount : int
+  + CurrentAvgTemperature : double?
+  + CurrentAvgHumidity : double?
 }
 
 class Room {
@@ -24,6 +28,12 @@ class Room {
   + BuildingId : int
   + Building : Building
   + Scans : ICollection<ScanSession>
+  .. wyliczone ..
+  + VolumeM3 : double
+  + LatestScan : ScanSession?
+  + LastTemperatureC : double?
+  + LastHumidity : double?
+  + LastScanAt : DateTime?
 }
 
 class Drone {
@@ -39,14 +49,24 @@ class ScanSession {
   + FinishedAt : DateTime
   + GridStepM : double
   + Measurements : ICollection<Measurement>
+  .. wyliczone ..
+  + RoomName : string
+  + PointCount : int
+  + Min/MaxTemperatureC, MaxHumidity : double
+  + AvgTemperatureC, AvgHumidity : double
+}
+
+class HamSample <<record, Hygrotherm.Model.Ham3d>> {
+  + Timestamp : DateTime
+  + Position : Point3D
+  + Metric : HamMetric
 }
 
 class Measurement {
   + ScanSessionId : int
-  + Timestamp : DateTime
-  + TemperatureC : double
-  + RelativeHumidity : double
-  + Position : Point3D <<owned>>
+  + Sample : HamSample <<complex>>
+  .. wyliczone (skróty do tabel) ..
+  + X, Y, Z, TemperatureC, RelativeHumidity, Timestamp
 }
 
 EntityBase <|-- Building
@@ -54,6 +74,7 @@ EntityBase <|-- Room
 EntityBase <|-- Drone
 EntityBase <|-- ScanSession
 EntityBase <|-- Measurement
+Measurement *-- HamSample : Sample
 
 Building "1" *-- "1..*" Room
 Room "1" -- "*" ScanSession : skanowany w >
@@ -66,11 +87,16 @@ note right of Drone
 end note
 note right of ScanSession
   Jeden przelot drona nad pokojem
-  = siatka punktów co GridStepM.
+  = siatka punktów: X i Y co GridStepM
+  (środki kratek) × 3 wysokości Z
+  (0,3 / 1,2 / 2,2 m). Pokój 4×4 m,
+  krok 1 m → 4×4×3 = 48 pomiarów.
 end note
 note right of Measurement
   Każdy pomiar ma własne XYZ
   (w lokalnym układzie pokoju).
-  Indeks: (ScanSessionId, Timestamp)
+  Zawiera próbkę HamSample z modułu Ham3d,
+  która trafia do analizy bez kopiowania.
+  Indeks: ScanSessionId (klucz obcy)
 end note
 @enduml
