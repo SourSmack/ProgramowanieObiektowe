@@ -1,5 +1,5 @@
-using Hygrotherm.DTO.Dto;
+using Hygrotherm.DTO.Statistics;
 
-namespace Hygrotherm.UI.ConsoleApp.Frames;
+namespace Hygrotherm.DTO.Frames;
 
-public record RankingFrameModel(RankingKind Kind, IReadOnlyList<RoomRankingDto> Rows);
+public record RankingFrameModel(RankingKind Kind, IReadOnlyList<RoomRanking> Rows);

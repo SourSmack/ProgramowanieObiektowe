@@ -1,7 +1,7 @@
-using Hygrotherm.Model.Spatial;
-using Hygrotherm.Model.Structure;
+using Hygrotherm.Model.Ham3d.EnvironmentalMeasurements;
+using Hygrotherm.Model.Ham3d.GeoSpatial;
 
-namespace Hygrotherm.DAL.Simulation;
+namespace Hygrotherm.Simulation;
 
 /// <summary>Model klimatu pokoju: z niego korzysta dron (symulacja lotu) i generator danych przykładowych.</summary>
 public static class ClimateSimulator
@@ -19,7 +19,7 @@ public static class ClimateSimulator
                     yield return new Point3D(Math.Round(x, 2), Math.Round(y, 2), z);
     }
 
-    public static Measurement Measure(RoomClimateProfile p, Point3D point, DateTime time, Random random)
+    public static HamSample Measure(RoomProfiles.Profile p, Point3D point, DateTime time, Random random)
     {
         var hour = time.Hour + time.Minute / 60.0;
         var daily = p.DailyAmplitudeK * Math.Cos(2 * Math.PI * (hour - p.PeakHour) / 24.0);
@@ -32,13 +32,7 @@ public static class ClimateSimulator
         var condensation = (p.BaseTemperatureC - temperature) * 2.5;      // zimniej => wyższe RH
         var humidity = p.BaseHumidity + peak + condensation + Gaussian(random, 1.5);
 
-        return new Measurement
-        {
-            Timestamp = time,
-            Position = point,
-            TemperatureC = Math.Round(temperature, 2),
-            RelativeHumidity = Math.Round(Math.Clamp(humidity, 15, 99), 1)
-        };
+        return new HamSample(point, time, Math.Round(temperature, 2), Math.Round(Math.Clamp(humidity, 15, 99), 1));
     }
 
     private static double Gaussian(Random random, double sigma)

@@ -1,34 +1,36 @@
-using Hygrotherm.DAL.Options;
-using Hygrotherm.Logic.Interfaces;
+using Hygrotherm.DAL;
+using Hygrotherm.DAL.Brokers;
+using Hygrotherm.DTO.Frames;
+using Hygrotherm.Logic;
 using Hygrotherm.UI.ConsoleApp.Controllers;
-using Hygrotherm.UI.ConsoleApp.Frames;
 
 namespace Hygrotherm.UI.ConsoleApp.Commands.Implementations;
 
-[Command("db", Usage = "db sqlite [plik] | db memory | db external <url>", Description = "Wybiera bazę danych (lokalna XOR zewnętrzna)")]
+[Command("db", Usage = UsageText, Description = "Wybiera bazę danych (lokalna XOR zewnętrzna)")]
 public class ConnectCommand(IManager manager) : CommandBase
 {
-    private const string UsageText = "db sqlite [plik] | db memory | db external <url>";
+    private const string UsageText = "db sqlite [plik] | db memory [nazwa] | db external <url>";
 
-    public override async Task<CommandResult> ExecuteAsync(CommandInvocation invocation, ControllerContext context, CancellationToken ct = default)
+    public override async Task<CommandRegistry.CommandResult> ExecuteAsync(CommandRegistry.CommandInvocation invocation,
+        ControllerContext context, CancellationToken ct = default)
     {
         var args = invocation.Args;
-        DataSourceOptions? options = args.FirstOrDefault()?.ToLowerInvariant() switch
+        (DataManager.DataSourceOptions Source, string Target)? choice = args.FirstOrDefault()?.ToLowerInvariant() switch
         {
-            "sqlite" => DataSourceOptions.Sqlite(args.Count > 1 ? args[1] : DataSourceOptions.DefaultSqliteFile),
-            "memory" => DataSourceOptions.InMemory(),
-            "external" when args.Count > 1 => DataSourceOptions.External(args[1]),
+            "sqlite" => (DataManager.DataSourceOptions.LocalDb, args.Count > 1 ? args[1] : LocalDbBroker.DefaultFile),
+            "memory" => (DataManager.DataSourceOptions.LocalDb, LocalDbBroker.MemoryPrefix + (args.Count > 1 ? args[1] : "")),
+            "external" when args.Count > 1 => (DataManager.DataSourceOptions.ExternalDb, args[1]),
             _ => null
         };
-        if (options is null)
-            return CommandResult.Usage(UsageText);
+        if (choice is not { } c)
+            return CommandRegistry.CommandResult.Usage(UsageText);
 
-        if (!await manager.ConnectAsync(options, ct))
-            return CommandResult.Show(FrameKind.Error, $"Nie udało się połączyć z bazą {options.Kind}.");
+        if (!await manager.ConnectAsync(c.Source, c.Target, ct))
+            return CommandRegistry.CommandResult.Show(FrameKind.Error, $"Nie udało się połączyć z bazą {c.Source} ({c.Target}).");
 
         // po zmianie bazy poprzedni wybór budynku nie jest już aktualny
         context.ClearSelection();
         context.ClearHistory();
-        return CommandResult.Show(FrameKind.Connected, options);
+        return CommandRegistry.CommandResult.Show(FrameKind.Connected, $"{c.Source} ({c.Target})");
     }
 }

@@ -1,3 +1,4 @@
+using Hygrotherm.DTO.Navigation;
 namespace Hygrotherm.UI.ConsoleApp.Navigation;
 
 /// <summary>

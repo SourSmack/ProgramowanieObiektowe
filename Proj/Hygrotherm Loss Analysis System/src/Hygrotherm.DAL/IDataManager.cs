@@ -1,13 +1,15 @@
-using Hygrotherm.DAL.Options;
-using Hygrotherm.Model.Structure;
+using Hygrotherm.DTO.Entities;
 
-namespace Hygrotherm.DAL.Interfaces;
+namespace Hygrotherm.DAL;
 
+/// <summary>API warstwy danych dla Logic.</summary>
 public interface IDataManager : IDisposable
 {
     bool IsDbSet { get; }
-    DataSourceKind? ActiveSource { get; }
-    Task<bool> ConnectAsync(DataSourceOptions options, CancellationToken ct = default);
+    DataManager.DataSourceOptions? ActiveSource { get; }
+
+    /// <param name="target">Dla LocalDb: plik SQLite albo ":memory:[nazwa]"; null = domyślny plik.</param>
+    Task<bool> ConnectAsync(DataManager.DataSourceOptions source, string? target = null, CancellationToken ct = default);
 
     // fetch (z aktywnej bazy)
     Task<IReadOnlyList<Building>> ListBuildingsAsync(CancellationToken ct = default);
@@ -16,7 +18,15 @@ public interface IDataManager : IDisposable
     IQueryable<Measurement> QueryMeasurements();
     IQueryable<ScanSession> QueryScans();
 
+    // dodaj / usuń
+    Task<Building> AddBuildingAsync(Building building, CancellationToken ct = default);
+    /// <returns>Dodany pokój albo null, gdy budynek nie istnieje.</returns>
+    Task<Room?> AddRoomAsync(int buildingId, Room room, CancellationToken ct = default);
+    Task<bool> RemoveBuildingAsync(int id, CancellationToken ct = default);
+    Task<bool> RemoveRoomAsync(int buildingId, int roomId, CancellationToken ct = default);
+
     // dron -> store
     /// <returns>Zapisane przeloty albo null, gdy budynek lub pokój nie istnieje.</returns>
-    Task<IReadOnlyList<ScanSession>?> ScanAndStoreAsync(int buildingId, int? roomId, double gridStepM = 1.0, CancellationToken ct = default);
+    Task<IReadOnlyList<ScanSession>?> ScanAndStoreAsync(int buildingId, int? roomId, double gridStepM = 1.0,
+        CancellationToken ct = default);
 }

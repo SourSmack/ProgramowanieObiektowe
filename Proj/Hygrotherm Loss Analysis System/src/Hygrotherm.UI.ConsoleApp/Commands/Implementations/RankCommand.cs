@@ -1,7 +1,7 @@
-using Hygrotherm.DTO.Dto;
-using Hygrotherm.Logic.Interfaces;
+using Hygrotherm.DTO.Statistics;
+using Hygrotherm.Logic;
 using Hygrotherm.UI.ConsoleApp.Controllers;
-using Hygrotherm.UI.ConsoleApp.Frames;
+using Hygrotherm.DTO.Frames;
 
 namespace Hygrotherm.UI.ConsoleApp.Commands.Implementations;
 
@@ -13,13 +13,13 @@ public class RankCommand(IManager manager) : CommandBase
 {
     private const int DefaultTop = 5;
 
-    public override async Task<CommandResult> ExecuteAsync(CommandInvocation invocation, ControllerContext context, CancellationToken ct = default)
+    public override async Task<CommandRegistry.CommandResult> ExecuteAsync(CommandRegistry.CommandInvocation invocation, ControllerContext context, CancellationToken ct = default)
     {
         if (!Enum.TryParse<RankingKind>(invocation.Name, ignoreCase: true, out var kind))
-            return CommandResult.Usage("hottest|coldest|driest|wettest [n]");
+            return CommandRegistry.CommandResult.Usage("hottest|coldest|driest|wettest [n]");
 
         var top = TryParseId(invocation.Args.FirstOrDefault(), out var n) ? n : DefaultTop;
         var rows = await manager.RankRoomsAsync(kind, top, ct);
-        return CommandResult.Show(FrameKind.Ranking, new RankingFrameModel(kind, rows));
+        return CommandRegistry.CommandResult.Show(FrameKind.Ranking, new RankingFrameModel(kind, rows));
     }
 }

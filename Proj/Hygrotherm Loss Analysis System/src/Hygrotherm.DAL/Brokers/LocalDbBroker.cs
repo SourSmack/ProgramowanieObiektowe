@@ -1,20 +1,26 @@
-using Hygrotherm.DAL.Context;
-using Hygrotherm.DAL.Interfaces;
-using Hygrotherm.DAL.Options;
-using Hygrotherm.DAL.Seed;
-using Hygrotherm.Model.Structure;
+using Hygrotherm.DAL.Database;
+using Hygrotherm.DAL.Database.Seed;
+using Hygrotherm.DTO.Entities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hygrotherm.DAL.Brokers;
 
-/// <summary>Lokalna baza przez EF Core: SQLite w pliku albo w pamięci. Obie wersje przez te same migracje.</summary>
-public class EfBuildingDataBroker(int seedDays = SampleData.DefaultDays) : DataBrokerBase, IBuildingDataBroker
+/// <summary>
+/// Lokalna baza przez EF Core: SQLite w pliku albo w pamięci (":memory:[nazwa]"). Obie wersje przez te same migracje.
+/// Broker sam trzyma DbContext i wystawia z niego API.
+/// </summary>
+public class LocalDbBroker(int seedDays = SampleData.DefaultDays) : DbBroker
 {
-    private HygroDbContext? _context;
+    public const string DefaultFile = "hygrotherm.db";
+    public const string MemoryPrefix = ":memory:";
+
+    private HamDbContext? _context;
     private SqliteConnection? _memoryConnection;   // trzyma bazę w pamięci przy życiu
 
-    private HygroDbContext Db
+    public override DataManager.DataSourceOptions Source => DataManager.DataSourceOptions.LocalDb;
+
+    private HamDbContext Db
     {
         get
         {
@@ -23,31 +29,48 @@ public class EfBuildingDataBroker(int seedDays = SampleData.DefaultDays) : DataB
         }
     }
 
-    protected override async Task<bool> OnConnectAsync(DataSourceOptions options, CancellationToken ct)
+    // Nowy kontekst powstaje, zanim zamknie się stary, więc nieudane połączenie zostawia poprzednią bazę.
+    protected override async Task<bool> OnConnectAsync(string? target, CancellationToken ct)
     {
-        if (options.Kind == DataSourceKind.ExternalApi)
-            throw new ArgumentException("EfBuildingDataBroker obsługuje tylko bazy lokalne.", nameof(options));
+        target = string.IsNullOrWhiteSpace(target) ? DefaultFile : target.Trim();
 
-        Close();
-
-        if (options.Kind == DataSourceKind.InMemory)
+        SqliteConnection? memory = null;
+        HamDbContext? context = null;
+        try
         {
-            _memoryConnection = new SqliteConnection(options.ConnectionString);
-            await _memoryConnection.OpenAsync(ct);
+            if (target.StartsWith(MemoryPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var name = target[MemoryPrefix.Length..];
+                memory = new SqliteConnection(
+                    $"Data Source={(name.Length > 0 ? name : "hygrotherm")};Mode=Memory;Cache=Shared");
+                await memory.OpenAsync(ct);
+                context = new HamDbContext(HamDbContext.CreateOptions(memory, seedDays));
+            }
+            else
+            {
+                context = new HamDbContext(HamDbContext.CreateOptions($"Data Source={target}", seedDays));
+            }
+
+            await context.Database.MigrateAsync(ct);   // migracje + HasData + UseAsyncSeeding
+        }
+        catch
+        {
+            context?.Dispose();
+            memory?.Dispose();
+            throw;
         }
 
-        _context = new HygroDbContext(HygroDbContext.CreateOptions(options, seedDays, _memoryConnection));
-        await _context.Database.MigrateAsync(ct);   // migracje + HasData + UseAsyncSeeding
+        Close();
+        _context = context;
+        _memoryConnection = memory;
         return true;
     }
 
-    public IQueryable<Building> FetchBuildings() => Db.Buildings.AsNoTracking();
+    public override IQueryable<Building> FetchBuildings() => Db.Buildings.AsNoTracking();
 
-    public IQueryable<Room> FetchRooms() => Db.Rooms.AsNoTracking();
+    public override IQueryable<Room> FetchRooms() => Db.Rooms.AsNoTracking();
 
-    // Budynek i pokoje ładujemy dwoma zapytaniami zamiast Include: provider InMemory
-    // nie obsługuje typów złożonych (GeoLocation, BoundingBox3D) w zapytaniach z Include.
-    public async Task<Building?> FetchBuildingAsync(int id, CancellationToken ct = default)
+    public override async Task<Building?> FetchBuildingAsync(int id, CancellationToken ct = default)
     {
         var building = await FetchBuildings().FirstOrDefaultAsync(b => b.Id == id, ct);
         if (building is not null)
@@ -55,7 +78,7 @@ public class EfBuildingDataBroker(int seedDays = SampleData.DefaultDays) : DataB
         return building;
     }
 
-    public async Task<Room?> FetchRoomAsync(int buildingId, int roomId, CancellationToken ct = default)
+    public override async Task<Room?> FetchRoomAsync(int buildingId, int roomId, CancellationToken ct = default)
     {
         var room = await FetchRooms().FirstOrDefaultAsync(r => r.Id == roomId && r.BuildingId == buildingId, ct);
         if (room is not null)
@@ -63,23 +86,49 @@ public class EfBuildingDataBroker(int seedDays = SampleData.DefaultDays) : DataB
         return room;
     }
 
-    public IQueryable<ScanSession> QueryScans() => Db.ScanSessions.AsNoTracking();
+    public override IQueryable<ScanSession> QueryScans() => Db.ScanSessions.AsNoTracking();
 
-    public IQueryable<Measurement> QueryMeasurements() => Db.Measurements.AsNoTracking();
+    public override IQueryable<Measurement> QueryMeasurements() => Db.Measurements.AsNoTracking();
 
-    public async Task StoreScanAsync(ScanSession scan, CancellationToken ct = default)
+    public override async Task StoreScanAsync(ScanSession scan, CancellationToken ct = default)
     {
-        Db.ScanSessions.Add(scan);
-        await Db.SaveChangesAsync(ct);
-        Db.ChangeTracker.Clear();
+        var room = scan.Room;
+        scan.Room = null;   // pokój już jest w bazie: zapisujemy tylko przelot i pomiary
+        try
+        {
+            Db.ScanSessions.Add(scan);
+            await Db.SaveChangesAsync(ct);
+        }
+        finally
+        {
+            Db.ChangeTracker.Clear();
+            scan.Room = room;
+        }
     }
 
-    public async Task StoreBuildingAsync(Building building, CancellationToken ct = default)
+    public override async Task<Building> AddBuildingAsync(Building building, CancellationToken ct = default)
     {
-        Db.Buildings.Update(building);
+        Db.Buildings.Add(building);
         await Db.SaveChangesAsync(ct);
         Db.ChangeTracker.Clear();
+        return building;
     }
+
+    public override async Task<Room> AddRoomAsync(Room room, CancellationToken ct = default)
+    {
+        room.Building = null;
+        Db.Rooms.Add(room);
+        await Db.SaveChangesAsync(ct);
+        Db.ChangeTracker.Clear();
+        return room;
+    }
+
+    // Jedno DELETE; pokoje, przeloty i pomiary usuwa kaskada w bazie.
+    public override async Task<bool> RemoveBuildingAsync(int id, CancellationToken ct = default) =>
+        await Db.Buildings.Where(b => b.Id == id).ExecuteDeleteAsync(ct) > 0;
+
+    public override async Task<bool> RemoveRoomAsync(int buildingId, int roomId, CancellationToken ct = default) =>
+        await Db.Rooms.Where(r => r.Id == roomId && r.BuildingId == buildingId).ExecuteDeleteAsync(ct) > 0;
 
     private void Close()
     {

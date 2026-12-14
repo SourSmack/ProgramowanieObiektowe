@@ -1,12 +1,12 @@
 using System.Data.Common;
-using Hygrotherm.DAL.Options;
-using Hygrotherm.DAL.Seed;
-using Hygrotherm.Model.Structure;
+using Hygrotherm.DAL.Database.Seed;
+using Hygrotherm.DTO.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
 
-namespace Hygrotherm.DAL.Context;
+namespace Hygrotherm.DAL.Database;
 
-public class HygroDbContext(DbContextOptions<HygroDbContext> options) : DbContext(options)
+public class HamDbContext(DbContextOptions<HamDbContext> options) : DbContext(options)
 {
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Room> Rooms => Set<Room>();
@@ -16,33 +16,34 @@ public class HygroDbContext(DbContextOptions<HygroDbContext> options) : DbContex
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // refleksja: EF wyszukuje wszystkie klasy IEntityTypeConfiguration<T> w tym assembly
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(HygroDbContext).Assembly);
+        // refleksja: EF wyszukuje wszystkie klasy IEntityTypeConfiguration<T> w tym assembly (EntitiesMaker)
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(HamDbContext).Assembly);
         SampleData.ApplyHasData(modelBuilder);
     }
 
-    /// <summary>Wspólna konfiguracja: używa jej broker EF, fabryka design-time i testy.</summary>
-    /// <param name="connection">
-    /// Otwarte połączenie dla bazy w pamięci: SQLite trzyma dane tylko, dopóki połączenie jest otwarte.
-    /// </param>
-    public static DbContextOptions<HygroDbContext> CreateOptions(DataSourceOptions source, int seedDays = SampleData.DefaultDays,
-        DbConnection? connection = null)
+    /// <summary>Plik SQLite (connection string).</summary>
+    public static DbContextOptions<HamDbContext> CreateOptions(string connectionString, int seedDays = SampleData.DefaultDays) =>
+        Configure(new DbContextOptionsBuilder<HamDbContext>().UseSqlite(connectionString), seedDays);
+
+    /// <summary>
+    /// Otwarte połączenie, np. baza w pamięci: SQLite trzyma dane tylko, dopóki połączenie jest otwarte.
+    /// To SQLite ":memory:", a nie provider EF InMemory: ten nie obsługuje typów złożonych.
+    /// </summary>
+    public static DbContextOptions<HamDbContext> CreateOptions(DbConnection openConnection, int seedDays = SampleData.DefaultDays) =>
+        Configure(new DbContextOptionsBuilder<HamDbContext>().UseSqlite(openConnection), seedDays);
+
+    private static DbContextOptions<HamDbContext> Configure(DbContextOptionsBuilder<HamDbContext> builder, int seedDays)
     {
-        var builder = new DbContextOptionsBuilder<HygroDbContext>();
-
-        // Baza w pamięci to SQLite ":memory:", a nie provider EF InMemory: ten nie obsługuje
-        // typów złożonych (Point3D, BoundingBox3D) i Microsoft odradza go w testach.
-        _ = source.Kind switch
-        {
-            DataSourceKind.LocalSqlite or DataSourceKind.InMemory when connection is not null => builder.UseSqlite(connection),
-            DataSourceKind.LocalSqlite or DataSourceKind.InMemory => builder.UseSqlite(source.ConnectionString),
-            _ => throw new NotSupportedException($"HygroDbContext nie obsługuje źródła {source.Kind}.")
-        };
-
         // seedDays = 0: tylko budynki i pokoje, bez historycznych przelotów (szybkie testy)
         builder.UseSeeding((ctx, _) => SampleData.Seed(ctx, seedDays));
         builder.UseAsyncSeeding((ctx, _, ct) => SampleData.SeedAsync(ctx, seedDays, ct));
-
         return builder.Options;
     }
+}
+
+/// <summary>Używana tylko przez narzędzie "dotnet ef" (migracje).</summary>
+public class HamDbContextFactory : IDesignTimeDbContextFactory<HamDbContext>
+{
+    public HamDbContext CreateDbContext(string[] args) =>
+        new(HamDbContext.CreateOptions("Data Source=hygrotherm.db"));
 }

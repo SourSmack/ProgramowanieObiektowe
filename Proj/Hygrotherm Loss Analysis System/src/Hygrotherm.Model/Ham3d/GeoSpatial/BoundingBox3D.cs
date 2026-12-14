@@ -1,4 +1,4 @@
-namespace Hygrotherm.Model.Spatial;
+namespace Hygrotherm.Model.Ham3d.GeoSpatial;
 
 /// <summary>Prostopadłościan opisujący pokój w jego lokalnym układzie współrzędnych.</summary>
 public readonly record struct BoundingBox3D

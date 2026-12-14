@@ -1,3 +1,4 @@
+using Hygrotherm.DTO.Frames;
 using Spectre.Console.Rendering;
 
 namespace Hygrotherm.UI.ConsoleApp.Frames;

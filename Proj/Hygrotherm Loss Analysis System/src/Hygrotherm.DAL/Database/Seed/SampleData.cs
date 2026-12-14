@@ -1,9 +1,9 @@
-using Hygrotherm.DAL.Simulation;
-using Hygrotherm.Model.Spatial;
-using Hygrotherm.Model.Structure;
+using Hygrotherm.DTO.Entities;
+using Hygrotherm.Model.Ham3d.GeoSpatial;
+using Hygrotherm.Simulation;
 using Microsoft.EntityFrameworkCore;
 
-namespace Hygrotherm.DAL.Seed;
+namespace Hygrotherm.DAL.Database.Seed;
 
 /// <summary>
 /// Przykładowe dane (CodeFirst).
@@ -53,29 +53,6 @@ public static class SampleData
         new() { Id = 2, SerialNumber = "HX-0002", Model = "HygroScout S2" },
     ];
 
-    /// <summary>Mikroklimat pokoi przykładowych: tu siedzą anomalie, które analiza ma wykryć.</summary>
-    private static readonly Dictionary<int, RoomClimateProfile> Profiles = new()
-    {
-        [1]  = new(11.5, 74, DailyAmplitudeK: 0.3, ColdWallDropK: 1.5),                                 // piwnica: zimno i wilgotno
-        [2]  = new(21.3, 44, DailyAmplitudeK: 1.2),
-        [3]  = new(20.8, 50, HumidityPeakBoost: 18, HumidityPeakHours: [7, 13, 18, 19]),                  // gotowanie
-        [4]  = new(18.2, 58, ColdWallDropK: 4.5),                                                         // nieocieplona ściana północna
-        [5]  = new(21.0, 46),
-        [6]  = new(22.5, 63, HumidityPeakBoost: 25, HumidityPeakHours: [7, 21]),                         // kąpiele
-        [7]  = new(21.8, 41, DailyAmplitudeK: 1.5),
-        [8]  = new(19.5, 49, ColdWallDropK: 1.2),
-        [9]  = new(21.0, 52, HumidityPeakBoost: 15, HumidityPeakHours: [7, 18, 19]),
-        [10] = new(23.0, 72, HumidityPeakBoost: 20, HumidityPeakHours: [7, 21], ColdWallDropK: 2.0),     // brak wentylacji
-        [11] = new(19.8, 45, ColdWallDropK: 0.8),
-        [12] = new(23.4, 36, DailyAmplitudeK: 2.2, PeakHour: 14),                                         // przegrzewanie po południu
-        [13] = new(21.5, 40, DailyAmplitudeK: 1.8, PeakHour: 13),
-        [14] = new(26.5, 30, DailyAmplitudeK: 0.5),                                                       // serwery grzeją
-        [15] = new(21.2, 47, HumidityPeakBoost: 12, HumidityPeakHours: [13]),
-    };
-
-    public static RoomClimateProfile ProfileFor(int roomId) =>
-        Profiles.TryGetValue(roomId, out var profile) ? profile : RoomClimateProfile.Default;
-
     /// <summary>
     /// Wywoływane z OnModelCreating: dane, które trafiają do migracji (HasData).
     /// Budynki i pokoje mają typy złożone (GeoLocation, BoundingBox3D), których EF Core
@@ -112,12 +89,12 @@ public static class SampleData
         {
             var droneId = Drones[(room.Id + day) % Drones.Length].Id;
             var time = StartDate.AddDays(day).AddHours(hour);
-            var profile = ProfileFor(room.Id);
+            var profile = RoomProfiles.For(room.Id);
 
             var measurements = new List<Measurement>();
             foreach (var point in ClimateSimulator.Grid(room.Bounds, ScanGridStepM))
             {
-                measurements.Add(ClimateSimulator.Measure(profile, point, time, random));
+                measurements.Add(new Measurement { Sample = ClimateSimulator.Measure(profile, point, time, random) });
                 time = time.AddSeconds(2);
             }
 
@@ -126,8 +103,8 @@ public static class SampleData
                 DroneId = droneId,
                 RoomId = room.Id,
                 GridStepM = ScanGridStepM,
-                StartedAt = measurements[0].Timestamp,
-                FinishedAt = measurements[^1].Timestamp,
+                StartedAt = measurements[0].Sample.Timestamp,
+                FinishedAt = measurements[^1].Sample.Timestamp,
                 Measurements = measurements
             };
         }

@@ -1,9 +1,6 @@
 using System.Runtime.CompilerServices;
-using Hygrotherm.DAL.Interfaces;
-using Hygrotherm.DAL.Options;
-using Hygrotherm.DAL.Seed;
-using Hygrotherm.DAL.Simulation;
-using Hygrotherm.Model.Structure;
+using Hygrotherm.DTO.Entities;
+using Hygrotherm.Simulation;
 
 namespace Hygrotherm.DAL.Brokers;
 
@@ -12,13 +9,17 @@ namespace Hygrotherm.DAL.Brokers;
 /// i model klimatu z anomaliami). Prawdziwy dron podłączy się tutaj, bez zmian w innych warstwach.
 /// Dron nie zna bazy: zapis robi DataManager.
 /// </summary>
-public class DroneSensorBroker(int droneId = 1, int? seed = null) : DataBrokerBase, ISensorDataBroker
+public class DroneBroker(int droneId = 1, int? seed = null) : IBroker
 {
     private readonly Random _random = seed is null ? new Random() : new Random(seed.Value);
 
     public int DroneId { get; } = droneId;
+    public DataManager.DataSourceOptions Source => DataManager.DataSourceOptions.Drone;
+    public bool IsConnected { get; private set; }
 
-    protected override Task<bool> OnConnectAsync(DataSourceOptions options, CancellationToken ct) => Task.FromResult(true);
+    /// <summary>Dron to urządzenie zewnętrzne; na razie łącze jest symulowane.</summary>
+    public Task<bool> ConnectAsync(string? target = null, CancellationToken ct = default) =>
+        Task.FromResult(IsConnected = true);
 
     public async Task<ScanSession> ScanRoomAsync(Room room, double gridStepM, CancellationToken ct = default)
     {
@@ -31,9 +32,10 @@ public class DroneSensorBroker(int droneId = 1, int? seed = null) : DataBrokerBa
         {
             DroneId = DroneId,
             RoomId = room.Id,
+            Room = room,
             GridStepM = gridStepM,
-            StartedAt = measurements.Count > 0 ? measurements[0].Timestamp : DateTime.Now,
-            FinishedAt = measurements.Count > 0 ? measurements[^1].Timestamp : DateTime.Now,
+            StartedAt = measurements.Count > 0 ? measurements[0].Sample.Timestamp : DateTime.Now,
+            FinishedAt = measurements.Count > 0 ? measurements[^1].Sample.Timestamp : DateTime.Now,
             Measurements = measurements
         };
     }
@@ -42,15 +44,27 @@ public class DroneSensorBroker(int droneId = 1, int? seed = null) : DataBrokerBa
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         EnsureConnected();
-        var profile = SampleData.ProfileFor(room.Id);
+        var profile = RoomProfiles.For(room.Id);
         var time = DateTime.Now;
 
         foreach (var point in ClimateSimulator.Grid(room.Bounds, gridStepM))
         {
             ct.ThrowIfCancellationRequested();
-            yield return ClimateSimulator.Measure(profile, point, time, _random);
+            yield return new Measurement { Sample = ClimateSimulator.Measure(profile, point, time, _random) };
             time = time.AddSeconds(2);   // dron przelatuje do kolejnego punktu
             await Task.Yield();
         }
+    }
+
+    private void EnsureConnected()
+    {
+        if (!IsConnected)
+            throw new InvalidOperationException("DroneBroker: brak połączenia z dronem.");
+    }
+
+    public void Dispose()
+    {
+        IsConnected = false;
+        GC.SuppressFinalize(this);
     }
 }

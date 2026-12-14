@@ -1,8 +1,8 @@
-using Hygrotherm.Model.Structure;
+using Hygrotherm.DTO.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Hygrotherm.DAL.Configurations;
+namespace Hygrotherm.DAL.Database.EntitiesMaker;
 
 public class DroneConfiguration : IEntityTypeConfiguration<Drone>
 {

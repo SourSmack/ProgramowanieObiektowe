@@ -1,5 +1,5 @@
 using Hygrotherm.DTO.Analysis;
-using Hygrotherm.DTO.Dto;
+using Hygrotherm.Model.Ham3d.EnvironmentalMeasurements;
 using Hygrotherm.UI.ConsoleApp.Reflection;
 using Spectre.Console;
 using Spectre.Console.Rendering;
@@ -14,7 +14,7 @@ public static class SpectreExtensions
     public static Table ToTable<T>(this IEnumerable<T> items, string? title = null) =>
         ReflectionTableRenderer<T>.Render(items, title);
 
-    public static BarChart ToBarChart(this ChartSeries series, int width = 70)
+    public static BarChart ToBarChart(this AnalysisReport.ChartSeries series, int width = 70)
     {
         var chart = new BarChart()
             .Width(width)
@@ -34,26 +34,26 @@ public static class SpectreExtensions
     }
 
     /// <summary>Mapa cieplna rzutu pokoju (XY) na wysokości człowieka. Ściana Y = 0 jest na górze.</summary>
-    public static IRenderable ToHeatmap(this IReadOnlyList<SpotDto> spots, int targetWidth = 24)
+    public static IRenderable ToHeatmap(this IReadOnlyList<HamSample> samples, int targetWidth = 24)
     {
-        if (spots.Count == 0)
+        if (samples.Count == 0)
             return new Markup("[grey]Brak skanu dla tego pokoju. Wybierz „Skan drona” w menu.[/]");
 
-        var level = spots.Select(s => s.Z).Distinct().MinBy(z => Math.Abs(z - HumanHeightZ));
-        var layer = spots.Where(s => s.Z == level).ToList();
-        var xs = layer.Select(s => s.X).Distinct().Order().ToList();
-        var ys = layer.Select(s => s.Y).Distinct().Order().ToList();
+        var level = samples.Select(s => s.Position.Z).Distinct().MinBy(z => Math.Abs(z - HumanHeightZ));
+        var layer = samples.Where(s => s.Position.Z == level).ToList();
+        var xs = layer.Select(s => s.Position.X).Distinct().Order().ToList();
+        var ys = layer.Select(s => s.Position.Y).Distinct().Order().ToList();
         var scale = Math.Max(1, targetWidth / xs.Count);
 
-        var min = layer.Min(s => s.TemperatureC);
-        var max = layer.Max(s => s.TemperatureC);
+        var min = layer.Min(s => s.Metric.TemperatureC);
+        var max = layer.Max(s => s.Metric.TemperatureC);
         var canvas = new Canvas(xs.Count * scale, ys.Count * scale);
 
-        foreach (var spot in layer)
+        foreach (var sample in layer)
         {
-            var color = spot.TemperatureC.TemperatureColor(min, max);
-            var cx = xs.IndexOf(spot.X) * scale;
-            var cy = ys.IndexOf(spot.Y) * scale;
+            var color = sample.Metric.TemperatureC.TemperatureColor(min, max);
+            var cx = xs.IndexOf(sample.Position.X) * scale;
+            var cy = ys.IndexOf(sample.Position.Y) * scale;
             for (var dx = 0; dx < scale; dx++)
                 for (var dy = 0; dy < scale; dy++)
                     canvas.SetPixel(cx + dx, cy + dy, color);

@@ -1,4 +1,4 @@
-namespace Hygrotherm.UI.ConsoleApp.Navigation;
+namespace Hygrotherm.DTO.Navigation;
 
 /// <summary>Poziom menu wybieranego strzałkami.</summary>
 /// <param name="Title">Nagłówek (pokazywany w ścieżce, np. "Menu › Budynki").</param>

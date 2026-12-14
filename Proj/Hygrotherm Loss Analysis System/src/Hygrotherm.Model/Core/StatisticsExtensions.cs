@@ -1,4 +1,4 @@
-namespace Hygrotherm.Logic.Extensions;
+namespace Hygrotherm.Model.Core;
 
 /// <summary>Statystyki, których brakuje w LINQ.</summary>
 public static class StatisticsExtensions

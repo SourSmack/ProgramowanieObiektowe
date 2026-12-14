@@ -1,7 +1,7 @@
 using Hygrotherm.DTO.Analysis;
-using Hygrotherm.Logic.Interfaces;
+using Hygrotherm.Logic;
 using Hygrotherm.UI.ConsoleApp.Controllers;
-using Hygrotherm.UI.ConsoleApp.Frames;
+using Hygrotherm.DTO.Frames;
 
 namespace Hygrotherm.UI.ConsoleApp.Commands.Implementations;
 
@@ -11,29 +11,29 @@ namespace Hygrotherm.UI.ConsoleApp.Commands.Implementations;
     RequiresDb = true)]
 public class AnalyzeCommand(IManager manager) : CommandBase
 {
-    private static readonly (string Flag, AnalysisParts Part)[] Flags =
+    private static readonly (string Flag, AnalysisRequest.Part Part)[] Flags =
     [
-        ("--stats", AnalysisParts.Statistics),
-        ("--extremes", AnalysisParts.Extremes),
-        ("--charts", AnalysisParts.Charts),
-        ("--mold", AnalysisParts.MoldRisk),
-        ("--loss", AnalysisParts.Losses),
-        ("--all", AnalysisParts.All)
+        ("--stats", AnalysisRequest.Part.Statistics),
+        ("--extremes", AnalysisRequest.Part.Extremes),
+        ("--charts", AnalysisRequest.Part.Charts),
+        ("--mold", AnalysisRequest.Part.MoldRisk),
+        ("--loss", AnalysisRequest.Part.Losses),
+        ("--all", AnalysisRequest.Part.All)
     ];
 
-    public override async Task<CommandResult> ExecuteAsync(CommandInvocation invocation, ControllerContext context, CancellationToken ct = default)
+    public override async Task<CommandRegistry.CommandResult> ExecuteAsync(CommandRegistry.CommandInvocation invocation, ControllerContext context, CancellationToken ct = default)
     {
         var buildingId = PositionalIds(invocation, "r").Cast<int?>().FirstOrDefault() ?? context.SelectedBuildingId;
         if (buildingId is null)
-            return CommandResult.Show(FrameKind.NoBuildingChosen);
+            return CommandRegistry.CommandResult.Show(FrameKind.NoBuildingChosen);
 
-        var parts = Flags.Where(f => HasFlag(invocation, f.Flag)).Aggregate(AnalysisParts.None, (acc, f) => acc | f.Part);
-        if (parts == AnalysisParts.None)
-            parts = AnalysisParts.Statistics | AnalysisParts.Extremes;
+        var parts = Flags.Where(f => HasFlag(invocation, f.Flag)).Aggregate(AnalysisRequest.Part.None, (acc, f) => acc | f.Part);
+        if (parts == AnalysisRequest.Part.None)
+            parts = AnalysisRequest.Part.Statistics | AnalysisRequest.Part.Extremes;
 
         var report = await manager.AnalyzeAsync(new AnalysisRequest(buildingId.Value, parts, ValueAfter(invocation, "r")), ct);
         return report is null
-            ? CommandResult.Show(FrameKind.BuildingNotFound, buildingId)
-            : CommandResult.Show(FrameKind.Analysis, report);
+            ? CommandRegistry.CommandResult.Show(FrameKind.BuildingNotFound, buildingId)
+            : CommandRegistry.CommandResult.Show(FrameKind.Analysis, report);
     }
 }

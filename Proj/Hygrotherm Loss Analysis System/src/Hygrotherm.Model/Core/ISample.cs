@@ -1,7 +1,7 @@
-namespace Hygrotherm.Model.Spatial;
+namespace Hygrotherm.Model.Core;
 
-/// <summary>Próbka zmierzona w konkretnym miejscu i czasie.</summary>
-public interface ISpatialSample : ISpatial
+/// <summary>Próbka zmierzona w konkretnym czasie. Core nie zna położenia ani mierzonych wielkości.</summary>
+public interface ISample
 {
     DateTime Timestamp { get; }
 }

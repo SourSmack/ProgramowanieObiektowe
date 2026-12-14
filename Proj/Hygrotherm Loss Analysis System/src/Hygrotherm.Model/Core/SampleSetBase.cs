@@ -1,17 +1,13 @@
-using Hygrotherm.Logic.Extensions;
-using Hygrotherm.Model.Spatial;
+namespace Hygrotherm.Model.Core;
 
-namespace Hygrotherm.Logic.Domain;
-
-/// <summary>Wspólna implementacja pokoju z próbkami dowolnego typu.</summary>
-public abstract class SpatialRoomBase<TSample>(int id, string name, BoundingBox3D bounds, IEnumerable<TSample> samples)
-    : IRoom<TSample> where TSample : ISpatialSample
+/// <summary>Wspólna implementacja zbioru próbek dowolnego typu.</summary>
+public abstract class SampleSetBase<TSample>(int id, string name, IEnumerable<TSample> samples)
+    : ISampleSet<TSample> where TSample : ISample
 {
     private readonly List<TSample> _samples = samples.ToList();
 
     public int Id { get; } = id;
     public string Name { get; } = name;
-    public BoundingBox3D Bounds { get; } = bounds;
     public IReadOnlyList<TSample> Samples => _samples;
     public bool HasSamples => _samples.Count > 0;
 
@@ -24,8 +20,5 @@ public abstract class SpatialRoomBase<TSample>(int id, string name, BoundingBox3
     public double Median(Func<TSample, double> selector) =>
         HasSamples ? _samples.Select(selector).Median() : throw NoSamples();
 
-    public IEnumerable<TSample> Get(Point3D point, double radius) =>
-        _samples.Where(s => s.Position.DistanceTo(point) <= radius);
-
-    private InvalidOperationException NoSamples() => new($"Pokój '{Name}' nie ma żadnych pomiarów.");
+    private InvalidOperationException NoSamples() => new($"'{Name}' nie ma żadnych pomiarów.");
 }

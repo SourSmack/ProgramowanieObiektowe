@@ -1,4 +1,4 @@
-namespace Hygrotherm.UI.ConsoleApp.Frames;
+namespace Hygrotherm.DTO.Frames;
 
 public enum FrameKind
 {

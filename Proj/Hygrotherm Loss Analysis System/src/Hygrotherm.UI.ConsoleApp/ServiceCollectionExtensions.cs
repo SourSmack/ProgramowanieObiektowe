@@ -15,7 +15,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(AnsiConsole.Console);
         services.AddSingleton<IView, ConsoleView>();
         services.AddSingleton<IFrameGenerator, SpectreFrameGenerator>();
-        services.AddSingleton<IMenuBuilder, MenuBuilder>();
+        services.AddSingleton<MenuBuilder>();
         services.AddSingleton(sp => new CommandRegistry().DiscoverFrom(typeof(Controller).Assembly, sp));
         services.AddSingleton<Controller>();
         return services;

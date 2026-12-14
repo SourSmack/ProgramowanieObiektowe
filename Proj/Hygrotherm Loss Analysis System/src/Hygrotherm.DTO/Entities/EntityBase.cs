@@ -1,7 +1,7 @@
-namespace Hygrotherm.Model.Structure;
+namespace Hygrotherm.DTO.Entities;
 
 /// <summary>Wspólna baza wszystkich encji zapisywanych w bazie.</summary>
 public abstract class EntityBase
 {
-    public int Id { get; set; }
+    public virtual int Id { get; set; }
 }

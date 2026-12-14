@@ -1,4 +1,6 @@
-using Hygrotherm.Logic.Interfaces;
+using Hygrotherm.DTO.Frames;
+using Hygrotherm.DTO.Navigation;
+using Hygrotherm.Logic;
 using Hygrotherm.UI.ConsoleApp.Commands;
 using Hygrotherm.UI.ConsoleApp.Frames;
 using Hygrotherm.UI.ConsoleApp.Navigation;
@@ -13,9 +15,20 @@ namespace Hygrotherm.UI.ConsoleApp.Controllers;
 /// ReadInput → Dispatch → Execute → RenderFrame → ReadInput. Kończy ją tylko komenda "exit".
 /// W stanie ReadInput kontroler nie czyta sam: czeka, aż widok wywoła <see cref="SupplyInputAsync"/>.
 /// </summary>
-public class Controller(IView view, IFrameGenerator frames, CommandRegistry commands, IManager manager, IMenuBuilder menus)
+public class Controller(IView view, IFrameGenerator frames, CommandRegistry commands, IManager manager, MenuBuilder menus)
     : IController
 {
+    /// <summary>Stany z diagramu ControllerStateMachine.</summary>
+    public enum ControllerState
+    {
+        Default,
+        ReadInput,
+        Dispatch,
+        Execute,
+        RenderFrame,
+        Exiting
+    }
+
     private readonly ControllerContext _ctx = new();
 
     public ControllerState State { get; private set; } = ControllerState.Default;
@@ -142,14 +155,14 @@ public class Controller(IView view, IFrameGenerator frames, CommandRegistry comm
         var resolved = _ctx.PendingCommand!;
         _ctx.PendingCommand = null;
 
-        CommandResult result;
+        CommandRegistry.CommandResult result;
         try
         {
             result = await resolved.Command.ExecuteAsync(resolved.Invocation, _ctx, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            result = CommandResult.Show(FrameKind.Error, ex.Message);
+            result = CommandRegistry.CommandResult.Show(FrameKind.Error, ex.Message);
         }
 
         if (result.Exit)

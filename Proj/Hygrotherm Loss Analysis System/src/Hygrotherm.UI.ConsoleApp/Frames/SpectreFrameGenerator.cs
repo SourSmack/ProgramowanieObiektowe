@@ -1,6 +1,7 @@
-using Hygrotherm.DAL.Options;
 using Hygrotherm.DTO.Analysis;
-using Hygrotherm.DTO.Dto;
+using Hygrotherm.DTO.Entities;
+using Hygrotherm.DTO.Frames;
+using Hygrotherm.DTO.Statistics;
 using Hygrotherm.UI.ConsoleApp.Commands;
 using Hygrotherm.UI.ConsoleApp.Extensions;
 using Spectre.Console;
@@ -14,15 +15,15 @@ public class SpectreFrameGenerator : IFrameGenerator
     public IRenderable Generate(FrameKind kind, object? model = null) => (kind, model) switch
     {
         (FrameKind.Default, _) => Welcome(),
-        (FrameKind.Help, IReadOnlyList<CommandDescriptor> commands) => new Rows(Controls(), commands.ToTable("Komendy (do wpisania po klawiszu :)")),
-        (FrameKind.BuildingList, IReadOnlyList<BuildingSummaryDto> buildings) => buildings.ToTable("Budynki"),
-        (FrameKind.Building, BuildingDto building) => Building(building),
-        (FrameKind.Room, RoomDetailsDto room) => Room(room),
-        (FrameKind.ScanResult, IReadOnlyList<ScanResultDto> scans) => ScanResult(scans),
+        (FrameKind.Help, IReadOnlyList<CommandRegistry.Descriptor> commands) => new Rows(Controls(), commands.ToTable("Komendy (do wpisania po klawiszu :)")),
+        (FrameKind.BuildingList, IReadOnlyList<Building> buildings) => buildings.ToTable("Budynki"),
+        (FrameKind.Building, Building building) => Building(building),
+        (FrameKind.Room, Room room) => Room(room),
+        (FrameKind.ScanResult, IReadOnlyList<ScanSession> scans) => ScanResult(scans),
         (FrameKind.Analysis, AnalysisReport report) => Analysis(report),
         (FrameKind.Ranking, RankingFrameModel ranking) => ranking.Rows.ToTable(RankingTitle(ranking.Kind)),
-        (FrameKind.Connected, DataSourceOptions options) =>
-            Message($"Połączono z bazą [bold]{options.Kind}[/]. Wybierz [bold]Budynki[/] w menu poniżej.", Color.Green, "Baza danych"),
+        (FrameKind.Connected, var source) =>
+            Message($"Połączono z bazą [bold]{Markup.Escape(source?.ToString() ?? "")}[/]. Wybierz [bold]Budynki[/] w menu poniżej.", Color.Green, "Baza danych"),
         (FrameKind.BuildingNotFound, var id) => Message($"Nie znaleziono budynku [bold]{id}[/].", Color.Yellow, "Brak budynku"),
         (FrameKind.RoomNotFound, var id) => Message($"Nie znaleziono pokoju [bold]{id}[/] w wybranym budynku.", Color.Yellow, "Brak pokoju"),
         (FrameKind.NoDbSet, _) => Message("Nie wybrano bazy danych. Wybierz [bold]Baza danych[/] w menu.", Color.Yellow, "Brak bazy"),
@@ -49,11 +50,11 @@ public class SpectreFrameGenerator : IFrameGenerator
         return new Panel(grid).Header("[bold]Sterowanie[/]").BorderColor(Color.Grey);
     }
 
-    private static IRenderable Building(BuildingDto b)
+    private static IRenderable Building(Building b)
     {
         var info = new Grid().AddColumn().AddColumn();
         info.AddRow("[grey]Adres[/]", Markup.Escape(b.Address));
-        info.AddRow("[grey]Położenie[/]", b.Location);
+        info.AddRow("[grey]Położenie[/]", b.Location.ToString());
         info.AddRow("[grey]Rok budowy[/]", b.YearBuilt.ToString());
         info.AddRow("[grey]Kondygnacje[/]", b.Floors.ToString());
         info.AddRow("[grey]Pow. ogrzewana[/]", $"{b.HeatedAreaM2:F0} m²");
@@ -66,27 +67,27 @@ public class SpectreFrameGenerator : IFrameGenerator
             new Markup("[grey]W menu poniżej: [bold]Pokoje[/], [bold]Skan drona[/], [bold]Analiza budynku[/].[/]"));
     }
 
-    private static IRenderable Room(RoomDetailsDto details)
+    private static IRenderable Room(Room room)
     {
-        var room = details.Room;
         var info = new Grid().AddColumn().AddColumn();
-        info.AddRow("[grey]Budynek[/]", Markup.Escape(details.BuildingName));
+        info.AddRow("[grey]Budynek[/]", Markup.Escape(room.Building?.Name ?? $"{room.BuildingId}"));
         info.AddRow("[grey]Piętro[/]", room.Floor.ToString());
-        info.AddRow("[grey]Wymiary[/]", $"{details.SizeX:F1} × {details.SizeY:F1} × {details.SizeZ:F1} m");
+        info.AddRow("[grey]Wymiary[/]", $"{room.Bounds.SizeX:F1} × {room.Bounds.SizeY:F1} × {room.Bounds.SizeZ:F1} m");
         info.AddRow("[grey]Temperatura docelowa[/]", $"{room.TargetTemperatureC:F1} °C");
         info.AddRow("[grey]Ostatni skan[/]", room.LastScanAt?.ToString("yyyy-MM-dd HH:mm") ?? "–");
         info.AddRow("[grey]Śr. temperatura[/]", room.LastTemperatureC is { } t ? $"{t:F1} °C" : "–");
         info.AddRow("[grey]Śr. wilgotność[/]", room.LastHumidity.HumidityMarkup());
 
-        var coldest = details.LatestScan.OrderBy(s => s.TemperatureC).Take(5).ToList();
+        var latest = room.LatestScan?.Measurements.ToList() ?? [];
+        var coldest = latest.OrderBy(m => m.TemperatureC).Take(5).ToList();
 
         return new Rows(
             new Panel(info).Header($"[bold]{Markup.Escape(room.Name)}[/]").BorderColor(Color.Teal),
-            new Panel(details.LatestScan.ToHeatmap()).Header("Mapa cieplna (ostatni skan)").BorderColor(Color.Grey),
+            new Panel(latest.Select(m => m.Sample).ToList().ToHeatmap()).Header("Mapa cieplna (ostatni skan)").BorderColor(Color.Grey),
             coldest.ToTable("Najzimniejsze punkty"));
     }
 
-    private static IRenderable ScanResult(IReadOnlyList<ScanResultDto> scans) => new Rows(
+    private static IRenderable ScanResult(IReadOnlyList<ScanSession> scans) => new Rows(
         scans.ToTable("Przelot drona zapisany w bazie"),
         new Markup($"[green]Zapisano pomiarów: {scans.Sum(s => s.PointCount)} (pokoje: {scans.Count}).[/]"));
 

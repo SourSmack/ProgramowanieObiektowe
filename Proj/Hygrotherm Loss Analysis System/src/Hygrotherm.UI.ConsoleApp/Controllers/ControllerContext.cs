@@ -1,6 +1,6 @@
-using Hygrotherm.DTO.Dto;
+using Hygrotherm.DTO.Entities;
+using Hygrotherm.DTO.Frames;
 using Hygrotherm.UI.ConsoleApp.Commands;
-using Hygrotherm.UI.ConsoleApp.Frames;
 
 namespace Hygrotherm.UI.ConsoleApp.Controllers;
 
@@ -11,10 +11,10 @@ public class ControllerContext
 
     public int? SelectedBuildingId { get; set; }
     public int? SelectedRoomId { get; set; }
-    public BuildingDto? LastBuilding { get; set; }
+    public Building? LastBuilding { get; set; }
 
     /// <summary>Komenda rozpoznana w stanie Dispatch, wykonywana w stanie Execute.</summary>
-    public ResolvedCommand? PendingCommand { get; set; }
+    public CommandRegistry.Resolved? PendingCommand { get; set; }
 
     /// <summary>Ramka do wyświetlenia w stanie RenderFrame.</summary>
     public FrameKind PendingFrame { get; private set; } = FrameKind.Default;
@@ -98,7 +98,46 @@ public class ControllerContext
         SelectedRoomId = null;
     }
 
-    public void SelectBuilding(BuildingDto building)
+    /// <summary>
+    /// Zapamiętany ekran do historii cofania: ramka z gotowymi danymi oraz wybór budynku i pokoju,
+    /// który obowiązywał, gdy była wyświetlana (po cofnięciu menu znów do niej pasuje).
+    /// </summary>
+    public sealed record ScreenSnapshot(
+        FrameKind Kind,
+        object? Model,
+        int? SelectedBuildingId,
+        int? SelectedRoomId,
+        Building? LastBuilding)
+    {
+        public static readonly ScreenSnapshot Start = new(FrameKind.Default, null, null, null, null);
+
+        /// <summary>Ekrany, które pokazane ponownie z tym samym wyborem są tym samym ekranem (bez duplikatów w historii).</summary>
+        private static readonly HashSet<FrameKind> SameWhenSameSelection =
+            [FrameKind.Default, FrameKind.Help, FrameKind.BuildingList, FrameKind.Building, FrameKind.Room];
+
+        public bool IsSameScreenAs(ScreenSnapshot other) =>
+            Kind == other.Kind && SameWhenSameSelection.Contains(Kind) &&
+            SelectedBuildingId == other.SelectedBuildingId && SelectedRoomId == other.SelectedRoomId;
+    }
+
+    /// <summary>
+    /// Usunięto budynek (roomId = null) albo pokój: ekrany, które go pokazywały, znikają z historii,
+    /// żeby "back" nie wracał do nieistniejących danych.
+    /// </summary>
+    public void ForgetScreens(int buildingId, int? roomId)
+    {
+        bool Stale(ScreenSnapshot s) => s.SelectedBuildingId == buildingId && (roomId is null || s.SelectedRoomId == roomId);
+
+        var kept = _history.Reverse().Where(s => !Stale(s)).ToList();
+        _history.Clear();
+        foreach (var screen in kept)
+            _history.Push(screen);
+
+        if (Stale(CurrentScreen))
+            CurrentScreen = _history.Count > 0 ? _history.Pop() : ScreenSnapshot.Start;
+    }
+
+    public void SelectBuilding(Building building)
     {
         LastBuilding = building;
         SelectedBuildingId = building.Id;

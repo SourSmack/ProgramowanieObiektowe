@@ -2,6 +2,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Hygrotherm.Model\Hygrotherm.Model.csproj" />
+    <ProjectReference Include="..\Hygrotherm.DTO\Hygrotherm.DTO.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- symulacja drona leży w katalogu głównym rozwiązania; kompiluje ją DAL -->
+    <Compile Include="..\..\Simulation\**\*.cs" Link="Simulation\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

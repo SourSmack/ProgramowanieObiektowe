@@ -1,21 +1,23 @@
 using System.Text;
-using Hygrotherm.Model.Spatial;
+using Hygrotherm.Model.Core;
+using Hygrotherm.Model.Ham3d.EnvironmentalMeasurements;
+using Hygrotherm.Model.Ham3d.GeoSpatial;
 
-namespace Hygrotherm.Logic.Domain;
+namespace Hygrotherm.Model.Ham3d;
 
-/// <summary>Budynek złożony z pokoi higrotermicznych (powiązanie TRoom = HygrothermalRoom).</summary>
-public class House(int id, string name, GeoLocation location, IEnumerable<HygrothermalRoom> rooms) : IBuilding<HygrothermalRoom>
+/// <summary>Budynek złożony z pokoi HAM (powiązanie TRoom = Ham3dRoom).</summary>
+public class Ham3dHouse(int id, string name, GeoLocation location, IEnumerable<Ham3dRoom> rooms) : IBuilding<Ham3dRoom>
 {
-    private readonly List<HygrothermalRoom> _rooms = rooms.ToList();
+    private readonly List<Ham3dRoom> _rooms = rooms.ToList();
 
     public int Id { get; } = id;
     public string Name { get; } = name;
     public GeoLocation Location { get; } = location;
 
-    public IReadOnlyList<HygrothermalRoom> GetRooms() => _rooms;
-    public HygrothermalRoom? GetRoom(int id) => _rooms.FirstOrDefault(r => r.Id == id);
+    public IReadOnlyList<Ham3dRoom> GetRooms() => _rooms;
+    public Ham3dRoom? GetRoom(int id) => _rooms.FirstOrDefault(r => r.Id == id);
 
-    public IEnumerable<HygroSample> AllSamples => _rooms.SelectMany(r => r.Samples);
+    public IEnumerable<HamSample> AllSamples => _rooms.SelectMany(r => r.Samples);
 
     public override string ToString()
     {
